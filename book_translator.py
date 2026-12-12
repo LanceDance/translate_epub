@@ -105,7 +105,7 @@ MODEL_PRICING_USD_PER_MILLION = {
     'claude-haiku-5-5': {'input': 0.10, 'cached_input': 0.01, 'output': 0.50},
     'claude-sonnet-4-6': {'input': 3.00, 'cached_input': 0.30, 'output': 15.00},
 }
-COST_PHASES=('analysis','summary','translation','qa','repair','consistency')
+COST_PHASES=('analysis','summary','translation','qa','repair','editorial','consistency')
 USAGE_KEYS=('input','output','cached_input','cache_read','cache_write')
 
 
@@ -809,6 +809,18 @@ def stage(api,system,ps,payload,max_output=5000,phase=None):
 
 NONLITERARY_STEMS={'cover','coverpage','cover-page','titlepage','title-page','frontmatter','front-matter','toc','contents','copyright'}
 
+NONSTORY_WORDS=('dedication','epigraph','note','acknowledg','about','also-by','praise','foreword',
+                'preface','glossary','index','ded','ack','ata')
+
+
+def is_story_chapter(chapter,ps):
+    """Heuristic for --preview-chapters: a real story chapter, not front/back matter."""
+    stem=re.sub(r'^\d+[_ -]*','',chapter.split(':',1)[-1].casefold().replace('_','-'))
+    if any(stem==w or stem.startswith(w) for w in NONSTORY_WORDS) or 'note' in stem:
+        return False
+    return sum(len(p.text) for p in ps if not is_nonliterary(p))>=2000
+
+
 def is_nonliterary(p):
     stem=Path(p.file).stem.casefold().replace('_','-').replace(' ','-')
     chapter=p.chapter.casefold()
@@ -923,6 +935,50 @@ def update_bible(api,bible,ps,translated,language):
             if isinstance(term,dict) and term.get('source') and term.get('target') and term['source'].casefold() not in seen:
                 term['status']='tentative';bible['glossary'].append(term);seen.add(term['source'].casefold())
     except Exception as e:LOG.warning('Bible update skipped: %s',str(e)[:100])
+
+
+EDITOR_READ=('You are a native literary editor of the target language reading one translated chapter of a novel '
+ 'the way a reader would, WITHOUT the original. Flag only paragraphs that clearly need editing: unnatural or '
+ 'calqued phrasing, awkward word order or rhythm, the same word or construction repeated in nearby paragraphs, '
+ 'breaks in continuity (tense, person, who is speaking, names), formal/informal address or name forms that '
+ 'contradict the book bible, and wrong target-language typography. Do not flag choices that are merely different '
+ 'from your taste, deliberate repetition, or the author\'s fragments and stylistic oddities. "preceding" is the '
+ 'end of the previous part, for context only; never flag it. Return ONLY JSON {"issues":[{"id":"...",'
+ '"problem":"...","suggestion":"..."}]} with at most 25 issues, most important first. If the text reads well, '
+ 'return {"issues":[]}.')
+EDIT_PART_CHARS=30000
+_MARKER=re.compile(r'⟦T\d+⟧')
+
+
+def edit_chapter(api,chapter,ps,translations,bible,language,trees,report):
+    """Editorial read of a finished chapter in the target language only, like a publisher's editor.
+
+    The editor model reads the translation without the source (so it judges how the text
+    reads, including seams between translation batches) and flags problem paragraphs.
+    Only those are rewritten, with the source as the authority on meaning.
+    Returns {paragraph id: edited text}.
+    """
+    changed={}
+    preceding=[]
+    for part in chunks(ps,EDIT_PART_CHARS):
+        ids={p.id for p in part}
+        text=[{'id':p.id,'text':_MARKER.sub('',translations[p.id])} for p in part]
+        raw=api.json(with_bible(EDITOR_READ,bible),
+                     {'target_language':language,'chapter':chapter,'preceding':preceding,'paragraphs':text},
+                     3000,phase='editorial')
+        preceding=text[-3:]
+        issues=[x for x in raw.get('issues',[]) if isinstance(x,dict) and x.get('id') in ids][:25]
+        if not issues:
+            continue
+        report.setdefault('editorial_issues',[]).extend({**x,'chapter':chapter} for x in issues)
+        flagged={x['id'] for x in issues}
+        targets,_=make_inputs([p for p in part if p.id in flagged],trees)
+        fixed,_=stage(api,with_bible(FIXER,bible),targets,
+                      {'target_language':language,'glossary':relevant_glossary(bible,part),
+                       'source':records(targets),'edited':records(targets,translations),'issues':issues},
+                      4000,phase='editorial')
+        changed.update(fixed)
+    return changed
 
 
 def consistency_candidates(paras,bible):
@@ -1349,6 +1405,11 @@ def main():
     ap.add_argument('--output',type=Path)
     ap.add_argument('--workdir',type=Path)
     ap.add_argument('--skip-consistency',action='store_true')
+    ap.add_argument('--skip-editing',action='store_true',
+                    help='Skip the editorial read of each finished chapter (target language only)')
+    ap.add_argument('--preview-chapters',type=int,default=0,metavar='N',
+                    help='Translate only the first N story chapters and export <output>_preview.epub '
+                         '(untranslated chapters stay in the original). Run again without it to continue.')
     ap.add_argument('--verbose',action='store_true')
     ap.add_argument('--export-only',action='store_true',
                     help='Build the final EPUB from the existing checkpoint without any API calls')
@@ -1406,7 +1467,7 @@ def main():
         LOG.info('EXPORT DONE: %s | report: %s | unresolved: %d',output,report_path,len(report['unresolved']))
         if report['unresolved']:LOG.warning('Review unresolved items in %s',report_path)
         return
-    api=API(args.provider,model,key,models={'default':model,'analysis':analysis_model,'summary':qa_model,'translation':model,'repair':model,'qa':qa_model,'consistency':qa_model})
+    api=API(args.provider,model,key,models={'default':model,'analysis':analysis_model,'summary':qa_model,'translation':model,'repair':model,'editorial':model,'qa':qa_model,'consistency':qa_model})
     LOG.info('Book: %s by %s | %d paragraphs | translation=%s analysis=%s qa=%s',meta['title'],meta['author'],len(paras),model,analysis_model,qa_model)
     prior_usage=state.get('api_usage',{})
     if isinstance(prior_usage,dict):
@@ -1467,8 +1528,7 @@ def main():
         with state_lock:
             pending=[p for p in ps if p.id not in state['translations']]
         if not pending:
-            LOG.info('Chapter %s: all paragraphs already translated; skipping',chapter)
-            return
+            LOG.info('Chapter %s: all paragraphs already translated',chapter)
 
         for idx,batch in enumerate(chunks(pending,args.batch_chars)):
             batch_key=digest('|'.join(p.id for p in batch))[:20]
@@ -1502,6 +1562,27 @@ def main():
                 LOG.error('Stopped rather than silently leaving source text untranslated: %s',exc)
                 raise
         with state_lock:
+            state.setdefault('chapter_bible',{}).setdefault(
+                chapter,digest(json.dumps(core_bible(bible),ensure_ascii=False,sort_keys=True)))
+        if args.quality!='fast' and not args.skip_editing:
+            with state_lock:
+                edited=chapter in state.get('edited_chapters',{})
+            if not edited:
+                try:
+                    changed=edit_chapter(api,chapter,ps,state['translations'],bible,args.language,trees,report)
+                    with state_lock:
+                        state['translations'].update(changed)
+                        state.setdefault('edited_chapters',{})[chapter]=len(changed)
+                        checkpoint_save();write_json(report_path,report)
+                    LOG.info('Editorial read %s: %d paragraph(s) edited',chapter_display,len(changed))
+                except Exception as exc:
+                    # The translation is complete and valid; editing only improves it.
+                    # Record the failure and retry the chapter's editing on the next run.
+                    with state_lock:
+                        report['unresolved'].append({'chapter':chapter,'stage':'editorial','error':str(exc)})
+                        write_json(report_path,report)
+                    LOG.warning('Editorial read failed for %s (translation kept): %s',chapter_display,exc)
+        with state_lock:
             bible_done=state.get('bible_updated',{}).get(chapter)
         if not bible_done:
             update_bible(api,bible,ps,state['translations'],args.language)
@@ -1512,6 +1593,28 @@ def main():
         log_running_cost(api, chapter_display)
 
     chapter_items=list(groups.items())
+    if args.preview_chapters>0:
+        # Story chapters only: skip front/back matter such as dedications, epigraphs and notes.
+        story=[(c,ps) for c,ps in chapter_items if is_story_chapter(c,ps)]
+        chapter_items=story[:args.preview_chapters]
+        LOG.info('Preview mode: translating %s',', '.join(c for c,_ in chapter_items))
+        # If the bible was edited after the previous preview, retranslate the preview
+        # chapters with it (only in preview mode, so a full run never re-spends money).
+        bible_hash=digest(json.dumps(core_bible(bible),ensure_ascii=False,sort_keys=True))
+        used=state.setdefault('chapter_bible',{})
+        stale=[c for c,_ in chapter_items if used.get(c) not in (None,bible_hash)]
+        if stale:
+            LOG.info('Book bible changed since the last preview; retranslating %s',', '.join(stale))
+            for c,ps in chapter_items:
+                if c not in stale: continue
+                for p in ps:
+                    if not is_nonliterary(p): state['translations'].pop(p.id,None)
+                state.get('edited_chapters',{}).pop(c,None)
+                used.pop(c,None)
+            # Finished batches are fully covered by 'translations'; drop the keys so the
+            # removed paragraphs are not skipped as already done.
+            state['completed_batches']=[]
+            write_json(checkpoint,state)
     if args.concurrency<=1 or len(chapter_items)<=1:
         for chapter,ps in chapter_items:
             process_chapter(chapter,ps)
@@ -1520,6 +1623,15 @@ def main():
             futures={pool.submit(process_chapter,chapter,ps):chapter for chapter,ps in chapter_items}
             for future in as_completed(futures):
                 future.result()  # re-raise so one failed chapter stops the run, as before
+    if args.preview_chapters>0:
+        preview=output.with_name(output.stem+'_preview.epub')
+        save_epub(args.epub,preview,raw,infos,trees,paras,state['translations'],report)
+        state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
+        write_json(checkpoint,state);write_json(report_path,report)
+        log_running_cost(api,'preview')
+        LOG.info('PREVIEW DONE: %s | check the translation and %s, then run again without '
+                 '--preview-chapters to translate the rest',preview,workdir/'book_bible.json')
+        return
     if not args.skip_consistency and not state.get('consistency_complete'):
         consistency(api,paras,state['translations'],bible,report,trees)
         state['consistency_complete']=True
