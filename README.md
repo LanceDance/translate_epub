@@ -8,7 +8,15 @@ The translator is intended for books you have permission to process.
 
 ## How it works
 
-1. **Analysis.** Samples of every chapter are analysed and reduced into one translation bible (`book_bible.json`).
+1. **Full read and translation bible.** Like a human translator, the model first reads the *complete* book (in parts of ~40,000 characters), so late reveals, genders and relationships are known before translating. The notes are merged into one binding translation bible (`book_bible.json`) with decisions for the whole book:
+   - `characters`: gender, role, target-language name forms and nicknames
+   - `address`: formal/informal address between characters (Czech *vykání/tykání*), including where it changes
+   - `naming`: feminine surname forms (e.g. Czech *-ová*), declension of foreign names, ranks and titles
+   - `speech`: how each distinctive character speaks (register, slang, swearing level)
+   - `wordplay`: puns, verses and jokes that need a creative equivalent rather than a literal translation
+   - `glossary`, `recurring_motifs`, `conventions` (realia, quotations, typography), `risks` (ambiguities, late reveals)
+
+   Because these decisions exist before translation starts, chapters translated in parallel stay consistent. To change a decision, stop the run after the analysis (Ctrl+C), edit the `bible` entry in `<workdir>/checkpoint.json` and run the same command again. `book_bible.json` is only a readable copy; edits there are overwritten.
 2. **Chapter summaries.** Each chapter gets a short summary (scenes, characters, ambiguous pronouns) that is used as context.
 3. **Translation.** Paragraphs are sent in batches (~20,000 characters). One call translates, revises and line-edits in a single pass. The last translated paragraphs and the next source lines are passed as context for continuity.
 4. **QA.** A cheap model checks each batch for critical/major defects only (missing meaning, wrong name/gender/referent, English left next to the translation, broken markup).
@@ -136,7 +144,7 @@ Estimated cost per novel with the Anthropic defaults (December 2026 list prices,
 | ~575,000 characters | Karla's Choice | ~$8–10 |
 | ~735,000 characters | The Severed Streets | ~$10–13 |
 
-Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
+This includes ~$1.5–2 for reading the full book and building the bible. Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
 
 Prices used for the cost report are in `MODEL_PRICING_USD_PER_MILLION` in `book_translator.py`. Cached-input prices are partly estimates; check the providers' price lists and update the table when prices change.
 
