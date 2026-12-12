@@ -1,6 +1,6 @@
 # book_translator.py
 
-A command-line tool that translates EPUB novels into another language with **Claude** (Anthropic) or **GPT-5.6** (OpenAI). It analyses the whole book first, builds a compact *translation bible* (style, characters, glossary, conventions), and then translates it chapter by chapter, with automatic QA and repair. Progress is saved after every batch, so an interrupted run resumes where it stopped.
+A command-line tool that translates EPUB novels into another language with **Claude** (Anthropic) or **GPT-5.6** (OpenAI). It analyses the whole book first, builds a compact *translation bible* (style, characters, glossary, conventions), and then translates it chapter by chapter, with automatic QA, repair and an editorial read of each finished chapter. Progress is saved after every batch, so an interrupted run resumes where it stopped.
 
 The translator is intended for books you have permission to process.
 
@@ -16,14 +16,15 @@ The translator is intended for books you have permission to process.
    - `wordplay`: puns, verses and jokes that need a creative equivalent rather than a literal translation
    - `glossary`, `recurring_motifs`, `conventions` (realia, quotations, typography), `risks` (ambiguities, late reveals)
 
-   Because these decisions exist before translation starts, chapters translated in parallel stay consistent. To change a decision, stop the run after the analysis (Ctrl+C), edit the `bible` entry in `<workdir>/checkpoint.json` and run the same command again. `book_bible.json` is only a readable copy; edits there are overwritten.
+   Because these decisions exist before translation starts, chapters translated in parallel stay consistent. To review and change these decisions before translating the whole book, use a preview run (see [Recommended workflow](#recommended-workflow)). Decisions are edited in the `bible` entry of `<workdir>/checkpoint.json`; `book_bible.json` is only a readable copy and edits there are overwritten.
 2. **Chapter summaries.** Each chapter gets a short summary (scenes, characters, ambiguous pronouns) that is used as context.
 3. **Translation.** Paragraphs are sent in batches (~20,000 characters). One call translates, revises and line-edits in a single pass. The last translated paragraphs and the next source lines are passed as context for continuity.
 4. **QA.** A cheap model checks each batch for critical/major defects only (missing meaning, wrong name/gender/referent, English left next to the translation, broken markup).
 5. **Repair.** Only the paragraphs flagged by QA are sent back to the translation model.
-6. **Glossary update.** After each chapter, new recurring names and terms are added to the glossary as *tentative* entries.
-7. **Consistency audit.** Literary paragraphs that mention glossary terms or characters are checked for inconsistent names, titles and gender; flagged paragraphs are repaired.
-8. **Export.** The translation is written back into the original XHTML, preserving inline formatting (italics, bold, links), with compact book typography.
+6. **Editorial read.** Like a publisher's editor, the translation model reads each finished chapter *in the target language only, without the original*, and flags paragraphs that read unnaturally: calques, awkward rhythm, repeated words, breaks in continuity (also at the seams between translation batches), address or name forms contradicting the bible. Only flagged paragraphs are rewritten, with the source as the authority on meaning. If this step fails, the translation is kept and the chapter is edited again on the next run. Skipped with `--quality fast` or `--skip-editing`.
+7. **Glossary update.** After each chapter, new recurring names and terms are added to the glossary as *tentative* entries.
+8. **Consistency audit.** Literary paragraphs that mention glossary terms or characters are checked for inconsistent names, titles and gender; flagged paragraphs are repaired.
+9. **Export.** The translation is written back into the original XHTML, preserving inline formatting (italics, bold, links), with compact book typography.
 
 Inline formatting is preserved via synthetic markers `⟦T0⟧ ⟦T1⟧ …`; the EPUB is never written if any paragraph's markup could not be restored.
 
@@ -31,7 +32,8 @@ Inline formatting is preserved via synthetic markers `⟦T0⟧ ⟦T1⟧ …`; th
 
 - The stable core of the bible is part of the system prompt, so the provider's **prompt cache** serves it at a fraction of the input price (OpenAI automatically, Anthropic via `cache_control`).
 - Tentative glossary entries are sent only to batches in which the term occurs.
-- QA, chapter summaries and the consistency audit run on the cheap model; only repairs use the expensive one.
+- QA, chapter summaries and the consistency audit run on the cheap model.
+- Repairs and the editorial rewrite send only the flagged paragraphs, not whole batches or chapters.
 - Front/back matter (cover, title page, copyright, TOC) is not translated or audited.
 
 ---
@@ -83,7 +85,10 @@ python book_translator.py "book.epub" --provider anthropic --language czech
 # Higher quality: Opus 5.5 for translation and repairs
 python book_translator.py "book.epub" --provider anthropic --model claude-opus-5-5
 
-# Resume an interrupted run: just run the same command again
+# Preview: translate only the prologue and first chapter, export book_czech_preview.epub
+python book_translator.py "book.epub" --provider anthropic --preview-chapters 2
+
+# Resume an interrupted run (or continue after a preview): just run the same command again
 
 # Rebuild the EPUB from an existing checkpoint without any API calls
 python book_translator.py "book.epub" --workdir "book_czech_work" --export-only
@@ -96,17 +101,28 @@ python book_translator.py "book.epub" --workdir "book_czech_work" --export-only
 | `--language`, `-l` | `czech` | Target language (any language name) |
 | `--provider` | `openai` or `TRANSLATOR_PROVIDER` | `anthropic` or `openai` |
 | `--api-key` | from `.env` | Overrides `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` |
-| `--model` | `claude-sonnet-5-5` / `gpt-5.6-sol` | Translation and repair model |
+| `--model` | `claude-sonnet-5-5` / `gpt-5.6-sol` | Translation, repair and editorial read |
 | `--analysis-model` | translation model / `gpt-5.6-terra` | Bible analysis and glossary updates |
 | `--qa-model` | `claude-haiku-5-5` / `gpt-5.6-luna` | QA, chapter summaries, consistency audit |
-| `--quality` | `balanced` | `fast` = translation only; `balanced` = translation + QA + repair; `thorough` = adds a second QA pass after repair |
+| `--quality` | `balanced` | `fast` = translation only; `balanced` = translation + QA + repair + editorial read; `thorough` = as balanced, plus a second QA pass after repair |
 | `--batch-chars` | `20000` | Approximate source characters per batch |
 | `--concurrency` | `4` | Chapters processed in parallel; use `1`–`2` if you hit rate limits (HTTP 429) |
 | `--workdir` | `<book>_<language>_work` | Checkpoint and report directory |
 | `--output` | `<book>_<language>.epub` | Output EPUB |
 | `--skip-consistency` | off | Skip the final consistency audit |
+| `--skip-editing` | off | Skip the editorial read of finished chapters |
+| `--preview-chapters N` | off | Translate only the first N story chapters (front matter, dedications, epigraphs and notes are skipped) and export `<output>_preview.epub`; untranslated chapters stay in the original |
 | `--export-only` | off | Build the EPUB from the checkpoint, no API calls |
 | `--verbose` | off | Debug logging |
+
+### Recommended workflow
+
+1. Run with `--preview-chapters 2`. The full book is read and the bible built, then only the first two story chapters are translated.
+2. Read `<book>_<language>_preview.epub` and check `<workdir>/book_bible.json`, especially `address`, `naming` and `characters`.
+3. If a decision is wrong, edit the `bible` entry in `<workdir>/checkpoint.json` and run the preview command again. Preview chapters translated with an older bible are retranslated automatically (only in preview mode; a full run never retranslates finished chapters).
+4. Run the same command without `--preview-chapters` to translate the rest of the book.
+
+No automated step replaces a human reader: reading at least the first chapter is the best check of the result.
 
 ### Checkpoints
 
@@ -119,9 +135,10 @@ The checkpoint is tied to the EPUB, language and models. If you change a model f
 | File | Description |
 |---|---|
 | `<book>_<language>.epub` | Translated EPUB |
+| `<book>_<language>_preview.epub` | Preview EPUB from `--preview-chapters` (only the preview chapters translated) |
 | `<workdir>/checkpoint.json` | All translations, summaries, bible and token usage (resume support) |
 | `<workdir>/book_bible.json` | Translation bible (style, characters, glossary, conventions) |
-| `<workdir>/qa_report.json` | QA and consistency issues, unresolved items, cost summary |
+| `<workdir>/qa_report.json` | QA, editorial and consistency issues, unresolved items, cost summary |
 
 At the end of the run the log prints the cost per phase, including how many input tokens were served from the prompt cache (`in=… (cached …)`). If `cached` stays at 0, prompt caching is not working.
 
@@ -133,7 +150,7 @@ Default routing:
 
 | Phase | Anthropic | OpenAI |
 |---|---|---|
-| Translation, repair | Claude Sonnet 5.5 | GPT-5.6 Sol |
+| Translation, repair, editorial read | Claude Sonnet 5.5 | GPT-5.6 Sol |
 | Analysis, glossary | Claude Sonnet 5.5 | GPT-5.6 Terra |
 | QA, summaries, consistency | Claude Haiku 5.5 | GPT-5.6 Luna |
 
@@ -141,10 +158,10 @@ Estimated cost per novel with the Anthropic defaults (December 2026 list prices,
 
 | Book size | Example | Estimate |
 |---|---|---|
-| ~575,000 characters | Karla's Choice | ~$8–10 |
-| ~735,000 characters | The Severed Streets | ~$10–13 |
+| ~575,000 characters | Karla's Choice | ~$10–13 |
+| ~735,000 characters | The Severed Streets | ~$13–16 |
 
-This includes ~$1.5–2 for reading the full book and building the bible. Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
+This includes ~$1.5–2 for reading the full book and building the bible and ~$1–1.5 for the editorial read. Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
 
 Prices used for the cost report are in `MODEL_PRICING_USD_PER_MILLION` in `book_translator.py`. Cached-input prices are partly estimates; check the providers' price lists and update the table when prices change.
 
