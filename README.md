@@ -1,149 +1,108 @@
-# translate_epub.py
+# book_translator.py
 
-A command-line tool that translates EPUB books into any language using **Claude** (Anthropic) or **GPT-4.1** (OpenAI). It reads the whole book first to build a detailed translation style guide, then translates chapter by chapter with full context awareness.
+A command-line tool that translates EPUB novels into another language with **Claude** (Anthropic) or **GPT-5.6** (OpenAI). It analyses the whole book first, builds a compact *translation bible* (style, characters, glossary, conventions), and then translates it chapter by chapter, with automatic QA and repair. Progress is saved after every batch, so an interrupted run resumes where it stopped.
+
+The translator is intended for books you have permission to process.
 
 ---
 
-## Features
+## How it works
 
-- **Any target language** — pass any language name as an argument; the LLM handles it
-- **Style guide** — reads the entire book before translating; builds a *Translation Blueprint* covering narrative voice, authorial fingerprints, characters with grammatical gender, places, recurring terminology, and cultural specifics
-- **Dialogue detection** — paragraphs starting with `"`, `„`, `'`, `–`, `—` get a colloquial translation style; narration gets a literary one
-- **Chapter summaries** — a brief summary of each chapter is generated and passed as context before translating it
-- **Sentence continuity** — the last translated paragraph is passed as context to the next batch, preventing jarring transitions
-- **Translation memory** — paragraphs that have already been translated (identical text) are cached and never sent to the API twice
-- **Progress saving** — progress is saved after every chapter to `<epub>.<LANG>.progress.json`; can be interrupted and resumed at any time
-- **`--proofread`** — optional second pass per chapter: fixes grammar, awkward phrasing, and inconsistent declension while preserving style
-- **`--threadweave`** — after translation is complete, runs a full consistency audit across the whole book; automatically applies fixes (e.g. a character name that was translated two different ways); saves a JSON report
-- **`--lore "World Name"`** — fetches lore data for known fantasy/sci-fi universes from their Fandom wiki via the MediaWiki API, builds a glossary (what to keep, what to translate, what to adapt), and injects it into every translation prompt
+1. **Analysis.** Samples of every chapter are analysed and reduced into one translation bible (`book_bible.json`).
+2. **Chapter summaries.** Each chapter gets a short summary (scenes, characters, ambiguous pronouns) that is used as context.
+3. **Translation.** Paragraphs are sent in batches (~20,000 characters). One call translates, revises and line-edits in a single pass. The last translated paragraphs and the next source lines are passed as context for continuity.
+4. **QA.** A cheap model checks each batch for critical/major defects only (missing meaning, wrong name/gender/referent, English left next to the translation, broken markup).
+5. **Repair.** Only the paragraphs flagged by QA are sent back to the translation model.
+6. **Glossary update.** After each chapter, new recurring names and terms are added to the glossary as *tentative* entries.
+7. **Consistency audit.** Literary paragraphs that mention glossary terms or characters are checked for inconsistent names, titles and gender; flagged paragraphs are repaired.
+8. **Export.** The translation is written back into the original XHTML, preserving inline formatting (italics, bold, links), with compact book typography.
+
+Inline formatting is preserved via synthetic markers `⟦T0⟧ ⟦T1⟧ …`; the EPUB is never written if any paragraph's markup could not be restored.
+
+### Cost optimisations
+
+- The stable core of the bible is part of the system prompt, so the provider's **prompt cache** serves it at a fraction of the input price (OpenAI automatically, Anthropic via `cache_control`).
+- Tentative glossary entries are sent only to batches in which the term occurs.
+- QA, chapter summaries and the consistency audit run on the cheap model; only repairs use the expensive one.
+- Front/back matter (cover, title page, copyright, TOC) is not translated or audited.
 
 ---
 
 ## Installation
 
 ```bash
-pip install anthropic        # for Claude (default)
-pip install openai           # for OpenAI (optional)
+pip install anthropic python-dotenv   # for Claude
+pip install openai python-dotenv      # for OpenAI
 ```
 
-No other dependencies — uses only Python standard library.
+## Configuration (`.env`)
+
+Put a `.env` file next to `book_translator.py` (or in the current directory). Command-line options always override it.
+
+```ini
+# Anthropic (recommended)
+TRANSLATOR_PROVIDER=anthropic
+ANTHROPIC_API_KEY=sk-ant-...
+# optional overrides:
+# ANTHROPIC_MODEL=claude-sonnet-5-5
+# ANTHROPIC_ANALYSIS_MODEL=claude-sonnet-5-5
+# ANTHROPIC_QA_MODEL=claude-haiku-5-5
+
+# OpenAI
+# TRANSLATOR_PROVIDER=openai
+# OPENAI_API_KEY=sk-...
+# OPENAI_MODEL=gpt-5.6-sol
+# OPENAI_ANALYSIS_MODEL=gpt-5.6-terra
+# OPENAI_QA_MODEL=gpt-5.6-luna
+```
+
+Never commit `.env`.
 
 ---
 
 ## Usage
 
+```bash
+python book_translator.py <book.epub> [options]
 ```
-python translate_epub.py <epub> <api_key> <language> [options] [title] [author]
-```
-
-**Arguments:**
-
-| Argument | Required | Description |
-|---|---|---|
-| `epub` | yes | Path to the input EPUB file |
-| `api_key` | yes | `sk-ant-...` for Anthropic, `sk-...` for OpenAI |
-| `language` | yes | Target language (see below) |
-| `title` | no | Override book title (read from metadata if omitted) |
-| `author` | no | Override author name (read from metadata if omitted) |
-
-**Options:**
-
-| Flag | Description |
-|---|---|
-| `--provider openai` | Use OpenAI GPT-4.1 instead of Anthropic Claude |
-| `--proofread` | Proofread each chapter after translation |
-| `--threadweave` | Consistency audit + auto-fix after all chapters |
-| `--lore "Name"` | Load lore glossary from Fandom wiki |
 
 ### Examples
 
 ```bash
-# Basic translation to German
-python translate_epub.py "book.epub" "sk-ant-api03-..." german
+# Translate to Czech with Claude (Sonnet 5.5 + Haiku 5.5)
+python book_translator.py "book.epub" --provider anthropic --language czech
 
-# French with proofreading
-python translate_epub.py "book.epub" "sk-ant-api03-..." french --proofread
+# Higher quality: Opus 5.5 for translation and repairs
+python book_translator.py "book.epub" --provider anthropic --model claude-opus-5-5
 
-# Full pipeline: translate + proofread + consistency audit
-python translate_epub.py "book.epub" "sk-ant-api03-..." czech --proofread --threadweave
+# Resume an interrupted run: just run the same command again
 
-# Fantasy book with lore glossary
-python translate_epub.py "drizzt.epub" "sk-ant-api03-..." czech --lore "Forgotten Realms"
-
-# Using OpenAI
-python translate_epub.py "book.epub" "sk-openai-..." --provider openai spanish
-
-# Override title and author
-python translate_epub.py "book.epub" "sk-ant-..." german "My Book" "Author Name"
-
-# Resume interrupted translation (just run again - progress is auto-detected)
-python translate_epub.py "book.epub" "sk-ant-..." german
+# Rebuild the EPUB from an existing checkpoint without any API calls
+python book_translator.py "book.epub" --workdir "book_czech_work" --export-only
 ```
 
----
+### Options
 
-## Language support
-
-Pass any language name as the third argument. Common ISO codes are also accepted:
-
-| Language | Name | Code |
+| Option | Default | Description |
 |---|---|---|
-| Czech | `czech` | `cs` / `cz` |
-| Slovak | `slovak` | `sk` |
-| German | `german` | `de` |
-| French | `french` | `fr` |
-| Spanish | `spanish` | `es` |
-| Italian | `italian` | `it` |
-| Polish | `polish` | `pl` |
-| Russian | `russian` | `ru` |
-| Japanese | `japanese` | `jp` / `ja` |
-| Dutch | `dutch` | `nl` |
-| Portuguese | `portuguese` | `pt` |
-| Romanian | `romanian` | `ro` |
-| Hungarian | `hungarian` | `hu` |
-| Swedish | `swedish` | `sv` |
-| Turkish | `turkish` | `tr` |
-| Korean | `korean` | `ko` |
-| Chinese | `chinese` | `zh` |
+| `--language`, `-l` | `czech` | Target language (any language name) |
+| `--provider` | `openai` or `TRANSLATOR_PROVIDER` | `anthropic` or `openai` |
+| `--api-key` | from `.env` | Overrides `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` |
+| `--model` | `claude-sonnet-5-5` / `gpt-5.6-sol` | Translation and repair model |
+| `--analysis-model` | translation model / `gpt-5.6-terra` | Bible analysis and glossary updates |
+| `--qa-model` | `claude-haiku-5-5` / `gpt-5.6-luna` | QA, chapter summaries, consistency audit |
+| `--quality` | `balanced` | `fast` = translation only; `balanced` = translation + QA + repair; `thorough` = adds a second QA pass after repair |
+| `--batch-chars` | `20000` | Approximate source characters per batch |
+| `--concurrency` | `4` | Chapters processed in parallel; use `1`–`2` if you hit rate limits (HTTP 429) |
+| `--workdir` | `<book>_<language>_work` | Checkpoint and report directory |
+| `--output` | `<book>_<language>.epub` | Output EPUB |
+| `--skip-consistency` | off | Skip the final consistency audit |
+| `--export-only` | off | Build the EPUB from the checkpoint, no API calls |
+| `--verbose` | off | Debug logging |
 
-Any other language name (e.g. `norwegian`, `hindi`, `catalan`) is passed directly to the LLM.
+### Checkpoints
 
----
-
-## Lore mode (`--lore`)
-
-For books set in well-known fictional universes, the `--lore` flag fetches terminology from the universe's Fandom wiki and builds a glossary that tells the LLM exactly what to keep in the original language and what to translate.
-
-```bash
-python translate_epub.py "book.epub" "sk-ant-..." czech --lore "Forgotten Realms"
-python translate_epub.py "book.epub" "sk-ant-..." czech --lore "Dragonlance"
-```
-
-**Supported universes** (fetched automatically):
-
-| Universe | Wiki |
-|---|---|
-| Forgotten Realms | forgottenrealms.fandom.com |
-| Dragonlance | dragonlance.fandom.com |
-| Eberron | eberron.fandom.com |
-| Wheel of Time | wot.fandom.com |
-| Witcher | witcher.fandom.com |
-| Stormlight / Cosmere | coppermind.net |
-| Game of Thrones / ASOIAF | awoiaf.westeros.org |
-| Star Wars | starwars.fandom.com |
-| Lord of the Rings | lotr.fandom.com |
-| Warhammer 40K | warhammer40k.fandom.com |
-| Discworld | wiki.lspace.org |
-| Ravenloft | ravenloft.fandom.com |
-| Spelljammer | spelljammer.fandom.com |
-| Greyhawk | greyhawk.fandom.com |
-
-The glossary is cached in `<epub>.<LANG>.lore.json` — the wiki is only queried once per language.
-
-To add a universe, edit the `LORE_WIKIS` dict in the script:
-```python
-LORE_WIKIS['my world'] = 'mywiki.fandom.com'
-```
+The checkpoint is tied to the EPUB, language and models. If you change a model for a book that is already partly translated, the script refuses to continue; use a new `--workdir` (this starts the book again).
 
 ---
 
@@ -151,53 +110,65 @@ LORE_WIKIS['my world'] = 'mywiki.fandom.com'
 
 | File | Description |
 |---|---|
-| `<epub>_<LANG>.epub` | Translated EPUB |
-| `<epub>.<LANG>.progress.json` | Chapter-by-chapter progress (resume support) |
-| `<epub>.<LANG>.index.json` | Style guide / character index (editable before translation) |
-| `<epub>.<LANG>.memory.json` | Translation memory cache |
-| `<epub>.<LANG>.lore.json` | Lore glossary (if `--lore` was used) |
-| `<epub>.<LANG>.threadweave.json` | Consistency audit report (if `--threadweave` was used) |
+| `<book>_<language>.epub` | Translated EPUB |
+| `<workdir>/checkpoint.json` | All translations, summaries, bible and token usage (resume support) |
+| `<workdir>/book_bible.json` | Translation bible (style, characters, glossary, conventions) |
+| `<workdir>/qa_report.json` | QA and consistency issues, unresolved items, cost summary |
 
-The `_<LANG>` suffix is a 2-letter language code: `_CZ`, `_DE`, `_FR`, etc.
+At the end of the run the log prints the cost per phase, including how many input tokens were served from the prompt cache (`in=… (cached …)`). If `cached` stays at 0, prompt caching is not working.
 
-### Editing the style guide
+---
 
-After the style guide is built but before translation starts, you can interrupt with `Ctrl+C`, open `<epub>.<LANG>.index.json`, edit the `index` field, and restart. Your edits will be used for all subsequent translation.
+## Models and costs
+
+Default routing:
+
+| Phase | Anthropic | OpenAI |
+|---|---|---|
+| Translation, repair | Claude Sonnet 5.5 | GPT-5.6 Sol |
+| Analysis, glossary | Claude Sonnet 5.5 | GPT-5.6 Terra |
+| QA, summaries, consistency | Claude Haiku 5.5 | GPT-5.6 Luna |
+
+Estimated cost per novel with the Anthropic defaults (December 2026 list prices, `balanced` quality):
+
+| Book size | Example | Estimate |
+|---|---|---|
+| ~575,000 characters | Karla's Choice | ~$8–10 |
+| ~735,000 characters | The Severed Streets | ~$10–13 |
+
+Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
+
+Prices used for the cost report are in `MODEL_PRICING_USD_PER_MILLION` in `book_translator.py`. Cached-input prices are partly estimates; check the providers' price lists and update the table when prices change.
+
+---
+
+## Helper scripts
+
+Neither script calls the API.
+
+**`scan_epub_english_leakage.py`** scans a finished EPUB for paragraphs where English prose remained in the translation.
+
+```bash
+python scan_epub_english_leakage.py book_czech.epub
+# remove flagged paragraphs from the checkpoint so a rerun retranslates only them:
+python scan_epub_english_leakage.py book_czech.epub --workdir book_czech_work --apply
+```
+
+**`find_translation_duplicates.py`** finds checkpoint entries where the source text was echoed next to the translation.
+
+```bash
+python find_translation_duplicates.py book.epub --workdir book_czech_work [--apply]
+```
+
+After `--apply`, run `book_translator.py` again with the same `--workdir`; only the removed paragraphs are retranslated.
 
 ---
 
 ## EPUB compatibility
 
-Tested with:
-- Standard EPUB 2 / EPUB 3
-- Kobo DRM-free EPUBs (handles self-closing `<script/>` tags that break standard HTML parsers)
-- Non-standard NCX filenames (e.g. `9780593833506_ncx.ncx`)
-- Chapter filenames with numeric prefixes (`09_Chapter_1.xhtml`)
-
-Frontmatter and backmatter (cover, copyright, dedication, acknowledgements, TOC, etc.) are automatically skipped.
-
----
-
-## Cost estimates (Claude Sonnet 4.6)
-
-| Book size | Approximate cost |
-|---|---|
-| Short novel (~1,500 paragraphs) | ~$1.30 |
-| Standard novel (~3,000 paragraphs) | ~$2.50 |
-| Long novel (~5,000 paragraphs) | ~$4.00 |
-
-Add ~30% for `--proofread`, ~10% for `--threadweave`.
-
-*Prices based on $3/M input tokens, $15/M output tokens (Claude Sonnet 4.6, March 2026).*
-
----
-
-## Rate limits
-
-The script is designed to stay within Anthropic's free-tier rate limit of **30,000 tokens/minute**:
-- 4-second pause between batches
-- 65-second pause between the three style-guide analysis passes
-- Automatic retry with backoff on HTTP 429
+- EPUB 2 / EPUB 3, including Kobo EPUBs with `koboSpan` wrappers (removed from translated paragraphs)
+- Inline formatting (italics, bold, links) is preserved
+- Duplicate TOC labels from Kobo exports (`Chapter OneChapter One`) are cleaned up
 
 ---
 
