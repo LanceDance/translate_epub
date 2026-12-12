@@ -106,7 +106,7 @@ python book_translator.py "book.epub" --workdir "book_czech_work" --export-only
 | `--qa-model` | `claude-haiku-5-5` / `gpt-5.6-luna` | QA, chapter summaries, consistency audit |
 | `--quality` | `balanced` | `fast` = translation only; `balanced` = translation + QA + repair + editorial read; `thorough` = as balanced, plus a second QA pass after repair |
 | `--batch-chars` | `20000` | Approximate source characters per batch |
-| `--concurrency` | `4` | Chapters processed in parallel; use `1`–`2` if you hit rate limits (HTTP 429) |
+| `--concurrency` | `4` | Parallel API calls: chapters during translation, text parts during analysis, audit windows during the consistency audit; use `1`–`2` if you hit rate limits (HTTP 429) |
 | `--workdir` | `<book>_<language>_work` | Checkpoint and report directory |
 | `--output` | `<book>_<language>.epub` | Output EPUB |
 | `--skip-consistency` | off | Skip the final consistency audit |

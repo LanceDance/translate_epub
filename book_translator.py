@@ -991,37 +991,51 @@ def consistency_candidates(paras,bible):
     return [p for p in paras if not is_nonliterary(p) and (pattern is None or pattern.search(p.text))]
 
 
-def consistency(api,paras,translations,bible,report,trees):
-    # Scan ALL chapters in manageable windows, not only the first 40k characters.
+def consistency(api,paras,translations,bible,report,trees,concurrency=1):
+    """Audit names, gender, address and terms; repair only flagged paragraphs.
+
+    The audit windows cover disjoint paragraphs, so they run concurrently (like
+    chapter translation). Shared results (translations, report) are updated under
+    a lock once a window has finished.
+    """
     candidates=consistency_candidates(paras,bible)
     LOG.info('Consistency audit: %d of %d paragraphs mention glossary terms or characters',
              len(candidates),len(paras))
-    groups=chapter_groups(candidates)
-    for chapter,ps in groups.items():
-        for part in chunks(ps,10000):
-            try:
-                id_list={p.id for p in part}
-                raw=api.json(with_bible(AUDIT,bible),
-                  {'chapter':chapter,'glossary':relevant_glossary(bible,part),'pairs':[
-                    {'id':p.id,'source':p.text,'translation':translations[p.id]} for p in part]},
-                  2500,phase='consistency')
-                issues=[x for x in raw.get('issues',[]) if isinstance(x,dict) and x.get('id') in id_list]
-                if not issues:continue
+    windows=[(chapter,part) for chapter,ps in chapter_groups(candidates).items() for part in chunks(ps,10000)]
+    lock=threading.Lock()
+
+    def audit(window):
+        chapter,part=window
+        try:
+            id_list={p.id for p in part}
+            current={p.id:translations[p.id] for p in part}
+            raw=api.json(with_bible(AUDIT,bible),
+              {'chapter':chapter,'glossary':relevant_glossary(bible,part),'pairs':[
+                {'id':p.id,'source':p.text,'translation':current[p.id]} for p in part]},
+              2500,phase='consistency')
+            issues=[x for x in raw.get('issues',[]) if isinstance(x,dict) and x.get('id') in id_list]
+            if not issues:
+                return
+            with lock:
                 report['consistency_issues'].extend(issues)
-                # Repair only flagged paragraphs, with source context; never global replace.
-                # The source must carry the same ⟦T⟧ markers as the stored translation.
-                targets,_=make_inputs([p for p in part if p.id in {x['id'] for x in issues}],trees)
-                fixed,_=stage(api,with_bible(FIXER,bible),targets,{'source':records(targets),
-                  'edited':records(targets,translations),'issues':issues,
-                  'glossary':relevant_glossary(bible,part)},5000,phase='repair')
-                for item in targets:
-                    before=re.findall(r'⟦T\d+⟧',translations[item.id])
-                    after=re.findall(r'⟦T\d+⟧',fixed[item.id])
-                    if before != after: raise ValueError('Consistency repair damaged inline markers')
+            # Repair only flagged paragraphs, with source context; never global replace.
+            # The source must carry the same ⟦T⟧ markers as the stored translation.
+            targets,_=make_inputs([p for p in part if p.id in {x['id'] for x in issues}],trees)
+            fixed,_=stage(api,with_bible(FIXER,bible),targets,{'source':records(targets),
+              'edited':records(targets,current),'issues':issues,
+              'glossary':relevant_glossary(bible,part)},5000,phase='repair')
+            for item in targets:
+                before=re.findall(r'⟦T\d+⟧',current[item.id])
+                after=re.findall(r'⟦T\d+⟧',fixed[item.id])
+                if before != after: raise ValueError('Consistency repair damaged inline markers')
+            with lock:
                 translations.update(fixed)
-            except Exception as exc:
+        except Exception as exc:
+            with lock:
                 report['unresolved'].append({'chapter':chapter,'stage':'consistency','error':str(exc)})
-                LOG.warning('Consistency check failed for %s: %s',chapter,exc)
+            LOG.warning('Consistency check failed for %s: %s',chapter,exc)
+
+    run_concurrently(audit,windows,concurrency)
 
 
 NOVEL_CSS = r"""
@@ -1633,7 +1647,7 @@ def main():
                  '--preview-chapters to translate the rest',preview,workdir/'book_bible.json')
         return
     if not args.skip_consistency and not state.get('consistency_complete'):
-        consistency(api,paras,state['translations'],bible,report,trees)
+        consistency(api,paras,state['translations'],bible,report,trees,args.concurrency)
         state['consistency_complete']=True
         state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
         write_json(checkpoint,state);write_json(report_path,report)
