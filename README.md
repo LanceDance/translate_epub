@@ -2,7 +2,7 @@
 
 A command-line tool that translates EPUB novels into another language with **Claude** (Anthropic) or **GPT-5.6** (OpenAI). It analyses the whole book first, builds a compact *translation bible* (style, characters, glossary, conventions), and then translates it chapter by chapter, with automatic QA, repair and an editorial read of each finished chapter. Progress is saved after every batch, so an interrupted run resumes where it stopped.
 
-The translator is intended for books you have permission to process.
+The translator is intended for books you have the right to process: your own texts, public-domain works, or books whose rights holder has given permission. Do not use it to distribute translations of copyrighted books.
 
 ---
 
@@ -156,10 +156,10 @@ Default routing:
 
 Estimated cost per novel with the Anthropic defaults (December 2026 list prices, `balanced` quality):
 
-| Book size | Example | Estimate |
+| Book size | Typical length | Estimate |
 |---|---|---|
-| ~575,000 characters | Karla's Choice | ~$10–13 |
-| ~735,000 characters | The Severed Streets | ~$13–16 |
+| ~575,000 characters | ~350-page novel | ~$10–13 |
+| ~735,000 characters | ~450-page novel | ~$13–16 |
 
 This includes ~$1.5–2 for reading the full book and building the bible and ~$1–1.5 for the editorial read. Add ~20 % for retries. Opus 5.5 roughly doubles the translation phase; GPT-5.6 Sol at $5/$30 costs about 2.8× as much as Sonnet 5.5 for the translation phase.
 
