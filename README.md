@@ -1,4 +1,4 @@
-# book_translator.py
+# book translator
 
 A command-line tool that translates EPUB novels into another language with **Claude** (Anthropic) or **GPT-5.6** (OpenAI). It analyses the whole book first, builds a compact *translation bible* (style, characters, glossary, conventions), and then translates it chapter by chapter, with automatic QA, repair and an editorial read of each finished chapter. Progress is saved after every batch, so an interrupted run resumes where it stopped.
 
