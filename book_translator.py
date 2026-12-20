@@ -71,6 +71,20 @@ def read_json(path, default):
         return default
 
 
+_PROGRESS={'path':None,'data':{}}
+_progress_lock=threading.Lock()
+
+
+def progress(**fields):
+    """Merge fields into <workdir>/progress.json (read by the web UI); no-op until enabled."""
+    with _progress_lock:
+        if _PROGRESS['path'] is None: return
+        _PROGRESS['data'].update(fields)
+        _PROGRESS['data']['updated']=time.time()
+        try: write_json(_PROGRESS['path'],_PROGRESS['data'])
+        except OSError as exc: LOG.debug('Progress not written: %s',exc)
+
+
 def run_concurrently(fn, items, concurrency):
     """Run fn(item) for every item, preserving input order in the result list.
 
@@ -232,6 +246,10 @@ class API:
             'output_tokens': u.get('output',0),
             'cost_usd': None if cost is None else round(cost,6),
         }
+
+    def total_cost(self):
+        """Estimated USD cost of all phases so far (phases with unknown prices count as 0)."""
+        return round(sum(self.phase_cost(p)['cost_usd'] or 0.0 for p in COST_PHASES),4)
 
     def json(self, system, payload, max_output=4000, attempts=3, phase=None):
         prompt=json.dumps(payload,ensure_ascii=False)
@@ -398,10 +416,17 @@ def analyze_book(api,paras,meta,state,language,concurrency=1):
         for i,chunk in enumerate(chunks(ps,ANALYSIS_PART_CHARS)):
             parts.append({'chapter':label,'part':i+1,'text':'\n'.join(p.text for p in chunk)})
     LOG.info('Analysis: reading the full text in %d part(s)',len(parts))
+    progress(analysis_parts=len(parts),analysis_done=0)
+    read_count=[0]
+    read_lock=threading.Lock()
 
     # Leaf reads share no state, so they run concurrently.
     def read_part(part):
-        return api.json(READER,{'book':meta,'target_language':language,'chapter':part},2500,2,'analysis')
+        result=api.json(READER,{'book':meta,'target_language':language,'chapter':part},2500,2,'analysis')
+        with read_lock:
+            read_count[0]+=1
+            progress(analysis_done=read_count[0],cost_usd=api.total_cost())
+        return result
 
     notes=run_concurrently(read_part,parts,concurrency)
 
@@ -1449,6 +1474,10 @@ def main():
     workdir=args.workdir or args.epub.with_name(args.epub.stem+'_'+args.language+'_work')
     workdir.mkdir(parents=True,exist_ok=True)
     checkpoint=workdir/'checkpoint.json';report_path=workdir/'qa_report.json'
+    _PROGRESS['path']=workdir/'progress.json'
+    _PROGRESS['data']={}
+    progress(status='running',phase='parsing',pid=os.getpid(),started=time.time(),
+             preview=args.preview_chapters,error=None,output=None,cost_usd=None)
     raw,infos,trees,paras,meta=parse_epub(args.epub)
     fingerprint=hashlib.sha256(args.epub.read_bytes()+args.language.encode()+model.encode()+analysis_model.encode()+qa_model.encode()).hexdigest()
     # v5 included --quality in the fingerprint. Accept that legacy fingerprint once
@@ -1474,7 +1503,9 @@ def main():
         missing=[p.id for p in paras if p.id not in state['translations']]
         if missing:
             ap.error('Export-only refused: checkpoint is missing %d translations' % len(missing))
+        progress(phase='export')
         save_epub(args.epub,output,raw,infos,trees,paras,state['translations'],report)
+        progress(status='done',phase='done',output=str(output))
         report['summary']={'paragraphs':len(paras),'unresolved':len(report['unresolved']),
                            'export_only':True}
         write_json(report_path,report)
@@ -1490,6 +1521,7 @@ def main():
     for phase,vals in prior_by_phase.items():
         if isinstance(vals,dict):
             api.usage_by_phase[phase].update({k:int(v) for k,v in vals.items() if k in USAGE_KEYS})
+    progress(phase='analysis',title=meta['title'],author=meta['author'],cost_usd=api.total_cost())
     bible=analyze_book(api,paras,meta,state,args.language,args.concurrency)
     state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
     write_json(workdir/'book_bible.json',bible);write_json(checkpoint,state)
@@ -1562,6 +1594,8 @@ def main():
                     state['translations'].update(translated)
                     state['completed_batches'].append(batch_key)
                     checkpoint_save();write_json(report_path,report)
+                    done_count=sum(1 for p in progress_paras if p.id in state['translations'])
+                progress(paragraphs_done=done_count,cost_usd=api.total_cost())
                 previous=[translated[p.id] for p in batch[-4:]]
                 LOG.info('Translated batch %d (%d paragraphs) [%s]',idx+1,len(batch),chapter_display)
                 batch_cost_after={k: (api.phase_cost(k).get('cost_usd') or 0.0) for k in COST_PHASES}
@@ -1629,30 +1663,48 @@ def main():
             # removed paragraphs are not skipped as already done.
             state['completed_batches']=[]
             write_json(checkpoint,state)
+    progress_paras=[p for _,ps in chapter_items for p in ps if not is_nonliterary(p)]
+    chapters_done=[0]
+
+    def run_chapter(chapter,ps):
+        process_chapter(chapter,ps)
+        with state_lock:
+            chapters_done[0]+=1
+            done_count=sum(1 for p in progress_paras if p.id in state['translations'])
+        progress(chapters_done=chapters_done[0],paragraphs_done=done_count,cost_usd=api.total_cost())
+
+    with state_lock:
+        done_count=sum(1 for p in progress_paras if p.id in state['translations'])
+    progress(phase='translation',chapters_total=len(chapter_items),chapters_done=0,
+             paragraphs_total=len(progress_paras),paragraphs_done=done_count,cost_usd=api.total_cost())
     if args.concurrency<=1 or len(chapter_items)<=1:
         for chapter,ps in chapter_items:
-            process_chapter(chapter,ps)
+            run_chapter(chapter,ps)
     else:
         with ThreadPoolExecutor(max_workers=args.concurrency) as pool:
-            futures={pool.submit(process_chapter,chapter,ps):chapter for chapter,ps in chapter_items}
+            futures={pool.submit(run_chapter,chapter,ps):chapter for chapter,ps in chapter_items}
             for future in as_completed(futures):
                 future.result()  # re-raise so one failed chapter stops the run, as before
     if args.preview_chapters>0:
         preview=output.with_name(output.stem+'_preview.epub')
+        progress(phase='export')
         save_epub(args.epub,preview,raw,infos,trees,paras,state['translations'],report)
         state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
         write_json(checkpoint,state);write_json(report_path,report)
         log_running_cost(api,'preview')
+        progress(status='done',phase='done',output=str(preview),cost_usd=api.total_cost())
         LOG.info('PREVIEW DONE: %s | check the translation and %s, then run again without '
                  '--preview-chapters to translate the rest',preview,workdir/'book_bible.json')
         return
     if not args.skip_consistency and not state.get('consistency_complete'):
+        progress(phase='consistency',cost_usd=api.total_cost())
         consistency(api,paras,state['translations'],bible,report,trees,args.concurrency)
         state['consistency_complete']=True
         state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
         write_json(checkpoint,state);write_json(report_path,report)
     missing=[p.id for p in paras if p.id not in state['translations']]
     if missing:raise RuntimeError(f'Refusing incomplete EPUB: {len(missing)} untranslated paragraphs')
+    progress(phase='export',cost_usd=api.total_cost())
     save_epub(args.epub,output,raw,infos,trees,paras,state['translations'],report)
     cost_report={p:api.phase_cost(p) for p in COST_PHASES}
     total_input=sum(x['input_tokens'] for x in cost_report.values())
@@ -1670,7 +1722,23 @@ def main():
     for phase,data in cost_report.items():
         if data['input_tokens'] or data['output_tokens']:
             LOG.info('COST %s: %s | in=%d (cached %d) out=%d | $%s',phase,data['model'],data['input_tokens'],data['cached_input_tokens'],data['output_tokens'],'%.4f' % data['cost_usd'] if data['cost_usd'] is not None else '?')
+    progress(status='done',phase='done',output=str(output),cost_usd=total_cost)
     LOG.info('DONE: %s | report: %s | unresolved: %d',output,report_path,len(report['unresolved']))
     if report['unresolved']:LOG.warning('Review unresolved items in %s',report_path)
 
-if __name__=='__main__':main()
+
+def run():
+    """Entry point: like main(), but records a failure in progress.json for the web UI."""
+    try:
+        main()
+    except KeyboardInterrupt:
+        progress(status='stopped',error='Interrupted')
+        raise
+    except SystemExit as exc:
+        if exc.code not in (None,0): progress(status='error',error='Stopped with an error; see the log')
+        raise
+    except Exception as exc:
+        progress(status='error',error=str(exc)[:500])
+        raise
+
+if __name__=='__main__':run()
