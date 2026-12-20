@@ -36,6 +36,33 @@
                      display: grid; place-items: center; font-size: 12.5px; font-weight: 700; flex: none; }
 
   .keys { display: flex; gap: 8px; }
+  .keys button.pill { cursor: pointer; background: var(--card); font: inherit; font-size: 12.5px; }
+  .keys button.pill:hover { border-color: var(--accent); color: var(--accent); }
+
+  /* API key dialog */
+  dialog { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(560px, calc(100vw - 32px));
+           background: var(--card); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.25); }
+  dialog::backdrop { background: rgba(0,0,0,.45); }
+  .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 0; }
+  .dlg-head h3 { margin: 0; font-size: 17px; }
+  .dlg-body { padding: 14px 22px 22px; display: grid; gap: 14px; }
+  .key-row { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
+  .key-row .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .key-row .name { font-weight: 650; }
+  .key-row .state { font-size: 13px; color: var(--muted); }
+  .key-row .state.ok { color: var(--ok); }
+  .key-row .state code { font: 12.5px ui-monospace, Menlo, monospace; color: var(--ink); }
+  .key-row .entry { display: flex; gap: 8px; }
+  .key-row .entry input { font-family: ui-monospace, Menlo, monospace; font-size: 13.5px; }
+  .key-row .err { color: var(--err); font-size: 13px; }
+  .storage { font-size: 13px; color: var(--muted); display: flex; gap: 8px; align-items: flex-start; }
+  .storage svg { flex: none; margin-top: 2px; color: var(--ok); }
+  .storage.weak svg { color: var(--warn); }
+  .header-right { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  nav { display: flex; gap: 6px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+  nav a:hover { color: var(--ink); background: var(--card); }
+  nav a.active { color: var(--accent); background: var(--soft); font-weight: 600; }
   .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
           font-size: 12.5px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .pill.ok { color: var(--ok); border-color: currentColor; }
@@ -62,6 +89,7 @@
   button.big { padding: 12px 22px; font-size: 15.5px; }
   button.danger { color: var(--err); }
   button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
+  button.link.danger { color: var(--err); }
   button:disabled { opacity: .45; cursor: default; }
 
   /* book picker */
@@ -89,6 +117,19 @@
                    background: var(--soft); border-radius: var(--radius); }
   .selected-book .book-text .t { font-size: 16.5px; }
   .selected-book.over { border-color: var(--accent); border-style: dashed; }
+
+  /* target language */
+  .langs { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 8px; }
+  .lang { display: flex; flex-direction: column; align-items: flex-start; gap: 0; padding: 9px 12px; text-align: left;
+          border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); cursor: pointer; line-height: 1.3; }
+  .lang:hover { border-color: var(--soft-line); }
+  .lang .native { font-weight: 600; }
+  .lang .en { font-size: 12.5px; color: var(--muted); }
+  .lang[aria-checked=true] { border-color: var(--accent); background: var(--soft);
+                             box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .lang[aria-checked=true] .native { color: var(--accent); }
+  .lang-other { margin-top: 12px; max-width: 460px; }
+  .lang-other input.active { border-color: var(--accent); background: var(--soft); }
 
   /* mode cards */
   .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
@@ -138,16 +179,27 @@
             font: 12px/1.45 ui-monospace, Menlo, monospace; max-height: 320px; overflow: auto;
             white-space: pre-wrap; word-break: break-word; margin: 12px 0 0; }
   .empty { color: var(--muted); font-size: 14px; margin: 0; }
+
+  .coffee { display: inline-flex; align-items: center; gap: 7px; background: #ffdd00; color: #1c1c1a !important;
+            font-weight: 650; font-size: 14px; padding: 8px 14px; border-radius: 9px; text-decoration: none;
+            border: 1px solid #e6c700; white-space: nowrap; }
+  .coffee:hover { filter: brightness(1.04); }
+  .site-footer { max-width: 920px; margin: 0 auto; padding: 0 20px 48px; display: flex; align-items: center;
+                 justify-content: space-between; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 13.5px; }
+  .site-footer a.plain { color: var(--muted); }
 </style>
 </head>
 <body>
 <header>
   <h1><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>Book Translator</h1>
-  <div class="keys" id="keys"></div>
+  <div class="header-right">
+    <nav><a href="/" class="active">Translate</a><a href="/help">How it works</a></nav>
+    <div class="keys" id="keys"></div>
+  </div>
 </header>
 <main>
   <section class="card">
-    <h2>New translation</h2>
+    <h2>New translation <a href="/help" style="font-size:13px;font-weight:400;margin-left:8px;color:var(--accent)">How does it work?</a></h2>
 
     <div class="step">
       <div class="step-title"><span class="num">1</span>Book</div>
@@ -157,15 +209,14 @@
 
     <div class="step">
       <div class="step-title"><span class="num">2</span>Translation</div>
-      <div class="grid">
-        <div>
-          <label for="language">Target language</label>
-          <input id="language" value="czech" list="languages">
-          <datalist id="languages">
-            <option value="czech"><option value="slovak"><option value="german"><option value="polish">
-            <option value="french"><option value="spanish"><option value="italian">
-          </datalist>
-        </div>
+      <label id="langLabel">Target language</label>
+      <div class="langs" id="langs" role="radiogroup" aria-labelledby="langLabel"></div>
+      <div class="lang-other">
+        <label for="langOther">Another language</label>
+        <input id="langOther" list="langList" placeholder="Type any language, e.g. Norwegian or Brazilian Portuguese" autocomplete="off">
+        <datalist id="langList"></datalist>
+      </div>
+      <div class="grid" style="margin-top: 16px;">
         <div>
           <label for="provider">Provider</label>
           <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option></select>
@@ -231,6 +282,21 @@
     <div id="jobs"><p class="empty">No translations yet.</p></div>
   </section>
 </main>
+<footer class="site-footer">
+  <span>Book Translator is free and open source. If it saved you time, a coffee helps keep it going.
+    · <a class="plain" href="https://github.com/LanceDance/translate_epub" target="_blank" rel="noopener">GitHub</a></span>
+  <a class="coffee" href="https://buymeacoffee.com/lancemakedance" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>Buy me a coffee</a>
+</footer>
+
+
+<dialog id="keysDialog" aria-labelledby="keysTitle">
+  <div class="dlg-head"><h3 id="keysTitle">API keys</h3><button class="link" id="keysClose" aria-label="Close">Close</button></div>
+  <div class="dlg-body">
+    <p class="hint" style="margin:0">The translator uses your own API key and the provider bills your account. You need a key only for the provider you translate with.</p>
+    <div id="keyRows"></div>
+    <div class="storage" id="storageNote"></div>
+  </div>
+</dialog>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -255,9 +321,41 @@ const usd = (n) => n == null ? '?' : `$${Number(n).toFixed(2)}`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const initial = (b) => esc(((b.title || b.name || '?').replace(/^[^A-Za-z0-9À-ž]+/, '')[0] || '?').toUpperCase());
 
+// Common target languages as clickable tiles; the value sent to the translator is the English name.
+const LANGS = [
+  ['czech', 'Čeština', 'Czech'], ['slovak', 'Slovenčina', 'Slovak'], ['polish', 'Polski', 'Polish'],
+  ['german', 'Deutsch', 'German'], ['french', 'Français', 'French'], ['spanish', 'Español', 'Spanish'],
+  ['italian', 'Italiano', 'Italian'], ['portuguese', 'Português', 'Portuguese'], ['dutch', 'Nederlands', 'Dutch'],
+  ['ukrainian', 'Українська', 'Ukrainian'], ['hungarian', 'Magyar', 'Hungarian'], ['swedish', 'Svenska', 'Swedish'],
+];
+const MORE_LANGS = ['Brazilian Portuguese', 'Bulgarian', 'Catalan', 'Chinese (Simplified)', 'Chinese (Traditional)',
+  'Croatian', 'Danish', 'Estonian', 'Finnish', 'Greek', 'Hebrew', 'Hindi', 'Indonesian', 'Japanese', 'Korean',
+  'Latvian', 'Lithuanian', 'Norwegian', 'Romanian', 'Russian', 'Serbian', 'Slovenian', 'Turkish', 'Vietnamese', 'Arabic'];
+const BROWSER_LANG = { cs: 'czech', sk: 'slovak', pl: 'polish', de: 'german', fr: 'french', es: 'spanish', it: 'italian',
+  pt: 'portuguese', nl: 'dutch', uk: 'ukrainian', hu: 'hungarian', sv: 'swedish' };
+let language = localStorage.getItem('targetLanguage') || BROWSER_LANG[(navigator.language || '').slice(0, 2)] || '';
+const langLabel = (v) => { const l = LANGS.find((x) => x[0] === v); return l ? l[2] : v.replace(/\b\w/g, (c) => c.toUpperCase()); };
+
+function renderLangs() {
+  $('langs').innerHTML = LANGS.map(([v, native, en]) =>
+    `<button type="button" class="lang" role="radio" aria-checked="${language === v}" data-lang="${v}">
+       <span class="native">${native}</span><span class="en">${en}</span></button>`).join('');
+  const isTile = LANGS.some((l) => l[0] === language);
+  const other = $('langOther');
+  if (!isTile && document.activeElement !== other) other.value = language ? langLabel(language) : '';
+  if (isTile && document.activeElement !== other) other.value = '';
+  other.classList.toggle('active', Boolean(language) && !isTile);
+}
+
+function setLanguage(value) {
+  language = String(value || '').trim().toLowerCase();
+  if (language) localStorage.setItem('targetLanguage', language);
+  renderLangs(); updateStart(); refreshEstimate();
+}
+
 function settings(forMode = mode) {
   return {
-    book: selectedBook, language: $('language').value, provider: $('provider').value,
+    book: selectedBook, language, provider: $('provider').value,
     quality: $('quality').value, preview_chapters: forMode === 'preview' ? previewN : 0,
     model: $('model').value, analysis_model: $('analysis_model').value, qa_model: $('qa_model').value,
     concurrency: Number($('concurrency').value), batch_chars: Number($('batch_chars').value),
@@ -271,10 +369,82 @@ function applyProviderDefaults() {
   $('modellist').innerHTML = CONFIG.models[p].map((m) => `<option value="${esc(m)}">`).join('');
 }
 
+const PROVIDERS = {
+  anthropic: { name: 'Anthropic (Claude)', short: 'Anthropic', url: 'https://console.anthropic.com/settings/keys', placeholder: 'sk-ant-…' },
+  openai: { name: 'OpenAI', short: 'OpenAI', url: 'https://platform.openai.com/api-keys', placeholder: 'sk-…' },
+};
+const LOCK_ICON = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+
+function renderKeyBadges() {
+  $('keys').innerHTML = Object.keys(PROVIDERS).map((p) => {
+    const k = CONFIG.keys[p];
+    return `<button type="button" class="pill ${k.set ? 'ok' : ''}" data-keys="${p}" title="${k.set ? 'API key saved, click to manage' : 'No API key, click to add one'}">${PROVIDERS[p].short} ${k.set ? '✓' : '+ key'}</button>`;
+  }).join('');
+  $('keys').querySelectorAll('[data-keys]').forEach((b) => b.addEventListener('click', () => openKeys(b.dataset.keys)));
+}
+
+function storedWhere(k) {
+  if (k.source === 'keychain') return `in ${esc(CONFIG.keychain || 'the system keychain')}`;
+  return 'in the .env file';
+}
+
+function renderKeyRows(errors = {}) {
+  $('keyRows').style.display = 'grid'; $('keyRows').style.gap = '12px';
+  $('keyRows').innerHTML = Object.entries(PROVIDERS).map(([p, info]) => {
+    const k = CONFIG.keys[p];
+    return `<div class="key-row" data-provider="${p}">
+      <div class="top"><span class="name">${info.name}</span>
+        <span class="state ${k.set ? 'ok' : ''}">${k.set ? `✓ Saved ${storedWhere(k)} · <code>${esc(k.hint)}</code>` : 'Not set'}</span></div>
+      <form class="entry" data-save="${p}">
+        <input type="password" name="key" autocomplete="off" spellcheck="false" placeholder="${k.set ? 'Paste a new key to replace it' : 'Paste your key: ' + info.placeholder}" aria-label="${info.short} API key">
+        <button class="primary" type="submit">${k.set ? 'Replace' : 'Save'}</button>
+      </form>
+      ${errors[p] ? `<div class="err">${esc(errors[p])}</div>` : ''}
+      <div class="row" style="justify-content: space-between;">
+        <a href="${info.url}" target="_blank" rel="noopener" class="hint" style="color: var(--accent)">Get a key at ${new URL(info.url).hostname} ↗</a>
+        ${k.set ? `<button type="button" class="link danger" data-remove="${p}">Remove key</button>` : ''}
+      </div>
+    </div>`;
+  }).join('');
+  $('storageNote').className = 'storage' + (CONFIG.keychain ? '' : ' weak');
+  $('storageNote').innerHTML = LOCK_ICON + (CONFIG.keychain
+    ? `<span>Keys are checked with the provider, then stored encrypted in ${esc(CONFIG.keychain)}, protected by your login. They are never shown again in full and never leave this computer except to the provider.</span>`
+    : '<span>Keys are checked with the provider, then stored in the <code>.env</code> file, readable only by your user account. For encrypted storage in the system keychain, install the <code>keyring</code> package (<code>pip install keyring</code>) and restart the app.</span>');
+  $('keyRows').querySelectorAll('[data-save]').forEach((form) => form.addEventListener('submit', saveKey));
+  $('keyRows').querySelectorAll('[data-remove]').forEach((b) => b.addEventListener('click', removeKey));
+}
+
+function openKeys(focusProvider) {
+  renderKeyRows();
+  $('keysDialog').showModal();
+  const input = $('keyRows').querySelector(`[data-provider="${focusProvider || $('provider').value}"] input`);
+  if (input) input.focus();
+}
+
+async function saveKey(ev) {
+  ev.preventDefault();
+  const form = ev.currentTarget, provider = form.dataset.save, input = form.elements.key, btn = form.querySelector('button');
+  if (!input.value.trim()) { input.focus(); return; }
+  btn.disabled = true; btn.textContent = 'Checking…';
+  try {
+    CONFIG.keys = await post('/api/keys', { provider, key: input.value.trim() });
+    input.value = '';
+    renderKeyRows(); renderKeyBadges(); updateStart();
+  } catch (err) {
+    renderKeyRows({ [provider]: err.message });
+  }
+}
+
+async function removeKey(ev) {
+  const provider = ev.currentTarget.dataset.remove;
+  if (!confirm(`Remove the saved ${PROVIDERS[provider].short} API key from this computer?`)) return;
+  try { CONFIG.keys = await post('/api/keys/delete', { provider }); } catch (err) { alert(err.message); }
+  renderKeyRows(); renderKeyBadges(); updateStart();
+}
+
 async function loadConfig() {
   CONFIG = await api('/api/config');
-  $('keys').innerHTML = ['anthropic', 'openai'].map((p) =>
-    `<span class="pill ${CONFIG.keys[p] ? 'ok' : ''}" title="${CONFIG.keys[p] ? 'API key found in .env' : 'No API key in .env'}">${p === 'anthropic' ? 'Anthropic' : 'OpenAI'} ${CONFIG.keys[p] ? '✓' : '—'}</span>`).join('');
+  renderKeyBadges();
   $('provider').value = CONFIG.default_provider;
   applyProviderDefaults();
 }
@@ -350,11 +520,23 @@ function selectMode(m) {
   updateStart();
 }
 
+function needsKey() {
+  return CONFIG && !CONFIG.keys[$('provider').value].set;
+}
+
 function updateStart() {
   const ready = Boolean(selectedBook) && !uploading;
-  $('start').disabled = !ready;
-  $('start').textContent = mode === 'preview' ? `Start preview (${previewN} ch.)` : 'Translate the whole book';
-  if (!ready) $('startmsg').innerHTML = '<span class="hint">Choose a book to start.</span>';
+  const noKey = needsKey();
+  $('start').disabled = !ready && !noKey;
+  $('start').textContent = noKey ? `Add ${PROVIDERS[$('provider').value].short} API key`
+    : mode === 'preview' ? `Start preview (${previewN} ch.)` : 'Translate the whole book';
+  if (!noKey && ready && !language) {
+    $('start').disabled = true;
+    $('startmsg').innerHTML = '<span class="hint">Choose the language to translate into.</span>';
+    return;
+  }
+  if (noKey) $('startmsg').innerHTML = '<span class="hint">An API key is needed before the first translation.</span>';
+  else if (!ready) $('startmsg').innerHTML = '<span class="hint">Choose a book to start.</span>';
   else if ($('startmsg').dataset.kind !== 'result') $('startmsg').innerHTML = '';
 }
 
@@ -455,7 +637,7 @@ async function renderJobs() {
       <div class="book-icon">${initial({ title: j.title })}</div>
       <div class="job-main">
         <div class="top">
-          <div><span class="title">${esc(j.title)}</span> <span class="meta">${esc(j.author)} · ${esc(s.language)} · ${esc(s.model)}${s.preview_chapters ? ' · preview' : ''}</span></div>
+          <div><span class="title">${esc(j.title)}</span> <span class="meta">${esc(j.author)} · ${esc(langLabel(s.language || ''))} · ${esc(s.model)}${s.preview_chapters ? ' · preview' : ''}</span></div>
           <span class="pill ${cls}">${label}</span>
         </div>
         <div class="bar"><div style="width:${barWidth(j)}%"></div></div>
@@ -507,6 +689,7 @@ $('jobs').addEventListener('click', async (ev) => {
 
 // ---------------------------------------------------------------- wiring
 $('start').addEventListener('click', async () => {
+  if (needsKey()) { openKeys(); return; }
   $('start').disabled = true;
   const msg = $('startmsg');
   try {
@@ -537,8 +720,20 @@ document.querySelectorAll('.stepper button').forEach((btn) => btn.addEventListen
   selectMode('preview');
   refreshEstimate();
 }));
-$('provider').addEventListener('change', () => { applyProviderDefaults(); refreshEstimate(); });
-for (const id of ['language', 'quality', 'model', 'analysis_model', 'qa_model', 'skip_editing', 'skip_consistency'])
+$('provider').addEventListener('change', () => { applyProviderDefaults(); refreshEstimate(); updateStart(); });
+$('keysClose').addEventListener('click', () => $('keysDialog').close());
+$('keysDialog').addEventListener('click', (e) => { if (e.target === $('keysDialog')) $('keysDialog').close(); });
+$('langList').innerHTML = MORE_LANGS.map((l) => `<option value="${l}">`).join('');
+$('langs').addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (b) setLanguage(b.dataset.lang); });
+$('langOther').addEventListener('input', () => {
+  const v = $('langOther').value.trim();
+  // A typed name that matches a tile selects the tile; anything else is used as typed.
+  const tile = LANGS.find((l) => [l[0], l[1].toLowerCase(), l[2].toLowerCase()].includes(v.toLowerCase()));
+  setLanguage(tile ? tile[0] : v);
+});
+$('langOther').addEventListener('blur', renderLangs);
+renderLangs();
+for (const id of ['quality', 'model', 'analysis_model', 'qa_model', 'skip_editing', 'skip_consistency'])
   $(id).addEventListener('input', refreshEstimate);
 // Dropping a file anywhere else must not navigate away from the page.
 window.addEventListener('dragover', (e) => e.preventDefault());

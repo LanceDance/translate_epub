@@ -85,6 +85,18 @@ def progress(**fields):
         except OSError as exc: LOG.debug('Progress not written: %s',exc)
 
 
+KEYRING_SERVICE='book-translator'
+
+
+def keyring_get(name):
+    """API key saved by the web interface in the system keychain (needs the optional 'keyring' package)."""
+    try:
+        import keyring
+        return keyring.get_password(KEYRING_SERVICE,name)
+    except Exception:
+        return None
+
+
 def run_concurrently(fn, items, concurrency):
     """Run fn(item) for every item, preserving input order in the result list.
 
@@ -1459,9 +1471,9 @@ def main():
     key_name='OPENAI_API_KEY' if args.provider=='openai' else 'ANTHROPIC_API_KEY'
     model_name='OPENAI_MODEL' if args.provider=='openai' else 'ANTHROPIC_MODEL'
     # Explicit command-line values win; otherwise use .env / the environment.
-    key=args.api_key or os.environ.get(key_name)
+    key=args.api_key or os.environ.get(key_name) or keyring_get(key_name)
     if not key and not args.export_only:
-        ap.error('Provide --api-key or set %s in .env or the environment' % key_name)
+        ap.error('Provide --api-key, set %s in .env or the environment, or add the key in the web interface' % key_name)
     default_model='gpt-5.6-sol' if args.provider=='openai' else 'claude-sonnet-5-5'
     model=args.model or os.environ.get(model_name) or default_model
     if args.provider=='openai':

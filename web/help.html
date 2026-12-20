@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · Book Translator</title>
+<style>
+  :root {
+    --bg: #f5f4f0; --card: #fff; --ink: #1c1c1a; --muted: #6b6a65; --faint: #9a9892; --line: #e3e1da;
+    --accent: #2d5f8b; --accent-ink: #fff; --soft: #edf3f9; --soft-line: #b9cfe4;
+    --ok: #2f7d4f; --warn: #a3620a; --radius: 12px;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --card: #1e1e1d; --ink: #ecebe6; --muted: #a3a29c; --faint: #75746f; --line: #32312e;
+            --accent: #74a8d8; --accent-ink: #0f1e2c; --soft: #1d2a37; --soft-line: #3b5670;
+            --ok: #6cc08f; --warn: #e0a54a; --shadow: none; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 15.5px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  header { max-width: 920px; margin: 0 auto; padding: 32px 20px 12px; display: flex;
+           align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.015em; display: flex; align-items: center; gap: 10px; }
+  h1 a { color: inherit; text-decoration: none; display: flex; align-items: center; gap: 10px; }
+  h1 svg { color: var(--accent); }
+  nav { display: flex; gap: 6px; }
+  nav a { color: var(--muted); text-decoration: none; padding: 6px 12px; border-radius: 8px; font-size: 14px; }
+  nav a:hover { color: var(--ink); background: var(--card); }
+  nav a.active { color: var(--accent); background: var(--soft); font-weight: 600; }
+  main { max-width: 920px; margin: 0 auto; padding: 8px 20px 64px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 26px 28px; box-shadow: var(--shadow); }
+  h2 { font-size: 19px; margin: 0 0 12px; letter-spacing: -0.01em; }
+  h3 { font-size: 15.5px; margin: 22px 0 6px; }
+  p { margin: 0 0 12px; }
+  p:last-child { margin-bottom: 0; }
+  .lead { font-size: 17px; color: var(--ink); }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); }
+  code { font: 13px ui-monospace, Menlo, monospace; background: var(--bg); border: 1px solid var(--line);
+         border-radius: 5px; padding: 1px 5px; }
+  ul { margin: 0 0 12px; padding-left: 20px; }
+  li { margin: 4px 0; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .toc a { text-decoration: none; font-size: 13.5px; padding: 5px 11px; border: 1px solid var(--line);
+           border-radius: 999px; color: var(--muted); }
+  .toc a:hover { color: var(--accent); border-color: var(--soft-line); }
+
+  /* pipeline */
+  .pipeline { list-style: none; padding: 0; margin: 18px 0 0; counter-reset: step; display: grid; gap: 0; }
+  .pipeline li { position: relative; padding: 0 0 18px 46px; margin: 0; counter-increment: step; }
+  .pipeline li:last-child { padding-bottom: 0; }
+  .pipeline li::before { content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px;
+                         border-radius: 50%; background: var(--soft); color: var(--accent); font-weight: 700;
+                         font-size: 13.5px; display: grid; place-items: center; border: 1.5px solid var(--soft-line); }
+  .pipeline li::after { content: ""; position: absolute; left: 15px; top: 32px; bottom: 2px; width: 1.5px; background: var(--line); }
+  .pipeline li:last-child::after { display: none; }
+  .pipeline .t { font-weight: 650; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+  .pipeline .d { color: var(--muted); font-size: 14.5px; }
+  .tag { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 1px 8px;
+         border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+  .tag.once { color: var(--ok); border-color: currentColor; }
+  .tag.cheap { color: var(--warn); border-color: currentColor; }
+
+  .cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 14px; }
+  .box { border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; }
+  .box .h { font-weight: 650; margin-bottom: 4px; }
+  .box .d { color: var(--muted); font-size: 14px; }
+  .box.rec { border-color: var(--soft-line); background: var(--soft); }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; margin-top: 10px; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 600; font-size: 13px; }
+  td.num { white-space: nowrap; font-variant-numeric: tabular-nums; }
+
+  details { border-top: 1px solid var(--line); padding: 12px 0; }
+  details:first-of-type { border-top: 0; padding-top: 4px; }
+  summary { cursor: pointer; font-weight: 600; }
+  details p, details ul { margin-top: 8px; color: var(--ink); }
+  .note { border-left: 3px solid var(--warn); padding: 10px 14px; background: var(--bg); border-radius: 0 8px 8px 0;
+          font-size: 14.5px; margin-top: 14px; }
+
+  .coffee { display: inline-flex; align-items: center; gap: 7px; background: #ffdd00; color: #1c1c1a !important;
+            font-weight: 650; font-size: 14px; padding: 8px 14px; border-radius: 9px; text-decoration: none;
+            border: 1px solid #e6c700; white-space: nowrap; }
+  .coffee:hover { filter: brightness(1.04); }
+  .site-footer { max-width: 920px; margin: 0 auto; padding: 0 20px 48px; display: flex; align-items: center;
+                 justify-content: space-between; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 13.5px; }
+  .site-footer a.plain { color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <h1><a href="/"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>Book Translator</a></h1>
+  <nav><a href="/">Translate</a><a href="/help" class="active">How it works</a></nav>
+</header>
+<main>
+  <section class="card">
+    <h2>What it does</h2>
+    <p class="lead">Book Translator turns an EPUB novel into a translated EPUB using Claude (Anthropic) or GPT (OpenAI). It works the way a professional literary translator does: it reads the whole book first, decides how names, forms of address and recurring terms will be handled, and only then translates chapter by chapter, followed by checking and an editorial read.</p>
+    <p class="muted">The result keeps the original book's structure and formatting (chapters, italics, bold, links, table of contents). Everything runs on your computer; only the book text is sent to the AI provider you choose.</p>
+    <div class="toc">
+      <a href="#start">Quick start</a><a href="#pipeline">How a book is translated</a><a href="#modes">Preview or whole book</a>
+      <a href="#settings">Settings</a><a href="#cost">Cost and time</a><a href="#files">Where files are</a><a href="#faq">Questions</a><a href="#support">Support</a>
+    </div>
+  </section>
+
+  <section class="card" id="start">
+    <h2>Quick start</h2>
+    <ol>
+      <li>Add your API key: click <em>Anthropic + key</em> in the top right of the <a href="/">Translate</a> page and paste the key. You create one at <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">console.anthropic.com</a> (or, for OpenAI, at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">platform.openai.com</a>) and add some credit there; the provider bills you for what you translate.</li>
+      <li>On the <a href="/">Translate</a> page, drop an EPUB onto the upload area or click it to choose a file.</li>
+      <li>Pick the target language and leave <em>Preview</em> selected. Check the cost estimate and press <em>Start preview</em>.</li>
+      <li>When the preview is ready, download it and read it. If you like it, press <em>Translate the whole book</em>.</li>
+      <li>Download the finished translation.</li>
+    </ol>
+    <p class="muted">You can close the browser tab at any time; the translation keeps running and its progress is shown again when you come back.</p>
+  </section>
+
+  <section class="card" id="pipeline">
+    <h2>How a book is translated</h2>
+    <p>Each step is done by an AI model with instructions written for that step. Progress is saved after every batch of paragraphs, so nothing finished is lost if a run stops.</p>
+    <ol class="pipeline">
+      <li><div class="t">Reading the whole book <span class="tag once">once per book</span></div>
+        <div class="d">The model reads the complete text in parts of about 40,000 characters, so late reveals (a character's gender, a hidden identity, a pun explained at the end) are known before translation starts.</div></li>
+      <li><div class="t">Translation bible <span class="tag once">once per book</span></div>
+        <div class="d">The reading notes are merged into binding decisions for the whole book: characters and their genders, who uses formal or informal address with whom (for Czech, <em>vykání</em> and <em>tykání</em>), name forms such as feminine surnames, how each character speaks, a glossary, and wordplay that needs a creative solution. Chapters translated in parallel all follow it.</div></li>
+      <li><div class="t">Chapter summaries <span class="tag cheap">cheap model</span></div>
+        <div class="d">A short summary of each chapter (scenes, who is present, unclear pronouns) gives the translator context.</div></li>
+      <li><div class="t">Translation</div>
+        <div class="d">Paragraphs are translated in batches of about 20,000 characters. One pass translates, revises and polishes the text. The end of the previous batch and the start of the next one are included so the text flows across batches.</div></li>
+      <li><div class="t">Quality check <span class="tag cheap">cheap model</span></div>
+        <div class="d">Each batch is compared with the original, looking only for real defects: missing or added meaning, wrong name, gender or person, English left in the text, broken formatting.</div></li>
+      <li><div class="t">Repair</div>
+        <div class="d">Only the paragraphs flagged by the check are sent back for correction.</div></li>
+      <li><div class="t">Editorial read</div>
+        <div class="d">Like a publisher's editor, the model reads each finished chapter in the target language only, without the original, and marks paragraphs that sound translated: calques, awkward rhythm, repeated words, breaks between batches. Only those paragraphs are rewritten, with the original as the authority on meaning.</div></li>
+      <li><div class="t">Consistency audit <span class="tag cheap">cheap model</span></div>
+        <div class="d">After all chapters are done, paragraphs that mention characters or glossary terms are checked for inconsistent names, titles, genders and forms of address across the book.</div></li>
+      <li><div class="t">Export</div>
+        <div class="d">The translation is written back into the original EPUB, keeping its formatting and table of contents. If any paragraph's formatting cannot be restored safely, no EPUB is written.</div></li>
+    </ol>
+  </section>
+
+  <section class="card" id="modes">
+    <h2>Preview or whole book</h2>
+    <div class="cols">
+      <div class="box rec"><div class="h">Preview (recommended first)</div>
+        <div class="d">Reads the whole book and builds the bible, then translates only the first few story chapters (front matter such as the dedication or epigraph is skipped). You get a preview EPUB in which those chapters are translated and the rest is still in the original language.</div></div>
+      <div class="box"><div class="h">Whole book</div>
+        <div class="d">Translates every remaining chapter, runs the consistency audit and builds the final EPUB. After a preview, the book is not read again and the preview chapters are not translated again, so you pay only for the rest.</div></div>
+    </div>
+    <p style="margin-top: 14px;"><em>Rerun preview</em> translates the preview chapters again. If you changed the bible in the meantime, those chapters are retranslated with the new decisions.</p>
+  </section>
+
+  <section class="card" id="settings">
+    <h2>Settings</h2>
+    <h3>Quality</h3>
+    <table>
+      <tr><th>Option</th><th>What runs</th><th>When to use</th></tr>
+      <tr><td><strong>Balanced</strong></td><td>Translation, quality check, repair, editorial read</td><td>Default; the best value for a novel.</td></tr>
+      <tr><td><strong>Thorough</strong></td><td>As balanced, plus a second quality check after repairs</td><td>When accuracy matters more than cost.</td></tr>
+      <tr><td><strong>Fast</strong></td><td>Translation only</td><td>Quick drafts; no checking or editing.</td></tr>
+    </table>
+    <h3>Provider and models</h3>
+    <p>With Anthropic, Claude Sonnet translates, repairs and edits, and Claude Haiku does the cheap checks and summaries. With OpenAI, GPT-5.6 Sol, Terra and Luna play the same roles. Under <em>Advanced settings</em> you can choose other models, for example Claude Opus for higher quality at roughly double the translation cost.</p>
+    <h3>Advanced settings</h3>
+    <ul>
+      <li><strong>Parallel requests</strong>: how many chapters are translated at the same time. Lower it to 1 or 2 if the provider reports rate limits.</li>
+      <li><strong>Characters per batch</strong>: larger batches give the model more context but take longer per request.</li>
+      <li><strong>Skip editorial read</strong> or <strong>Skip consistency audit</strong>: cheaper, but you lose those checks.</li>
+    </ul>
+    <p class="note">Once a book has been started, keep the same models. A different model would make the saved work incompatible, so the app refuses the change instead of silently starting over.</p>
+  </section>
+
+  <section class="card" id="cost">
+    <h2>Cost and time</h2>
+    <p>The <a href="/">Translate</a> page shows an estimate for the selected book before you start, and every translation shows what it has cost so far. Typical costs with the default Anthropic models and balanced quality:</p>
+    <table>
+      <tr><th>Book length</th><th>Preview (2 chapters)</th><th>Whole book</th></tr>
+      <tr><td>~350-page novel (~575,000 characters)</td><td class="num">~$2.5–3</td><td class="num">~$10–13</td></tr>
+      <tr><td>~450-page novel (~735,000 characters)</td><td class="num">~$2.5–3.5</td><td class="num">~$13–16</td></tr>
+    </table>
+    <p style="margin-top: 12px;">Reading the whole book and building the bible (about $1.5–2) is paid once, as part of the preview. Repeated instructions are served from the provider's prompt cache, so real costs usually land in the lower half of the estimate.</p>
+    <p>A whole novel usually takes one to a few hours, depending on the provider's speed and the number of parallel requests.</p>
+  </section>
+
+  <section class="card" id="files">
+    <h2>Where files are</h2>
+    <p>Everything is stored in the <code>books/</code> folder next to <code>app.py</code>:</p>
+    <table>
+      <tr><th>File</th><th>Contents</th></tr>
+      <tr><td><code>Book.epub</code></td><td>The uploaded original</td></tr>
+      <tr><td><code>Book_czech_preview.epub</code></td><td>The preview</td></tr>
+      <tr><td><code>Book_czech.epub</code></td><td>The finished translation</td></tr>
+      <tr><td><code>Book_czech_work/checkpoint.json</code></td><td>All saved work: translations, summaries, the bible and token usage</td></tr>
+      <tr><td><code>Book_czech_work/book_bible.json</code></td><td>A readable copy of the translation bible</td></tr>
+      <tr><td><code>Book_czech_work/qa_report.json</code></td><td>Issues found by the checks and the cost summary</td></tr>
+      <tr><td><code>Book_czech_work/run.log</code></td><td>The full log (also under <em>Show log</em>)</td></tr>
+    </table>
+  </section>
+
+  <section class="card" id="support">
+    <h2>Support the project</h2>
+    <p>Book Translator is free and open source; you only pay your AI provider for what you translate. If it saved you time or money, you can support further development with a coffee. Bug reports and ideas are welcome on <a href="https://github.com/LanceDance/translate_epub/issues" target="_blank" rel="noopener">GitHub</a>.</p>
+    <p><a class="coffee" href="https://buymeacoffee.com/lancemakedance" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>Buy me a coffee</a></p>
+  </section>
+
+  <section class="card" id="faq">
+    <h2>Questions</h2>
+    <details><summary>Can I close the browser or stop the app?</summary>
+      <p>Yes. Each translation runs as its own process. Closing the tab or stopping <code>app.py</code> with Ctrl+C does not stop it. Start the app again and the progress is shown.</p></details>
+    <details><summary>What happens if a translation stops or fails?</summary>
+      <p>Press <em>Resume</em>. Work is saved after every batch, so the run continues from the last saved batch and nothing finished is paid for again. The log shows why it stopped; common causes are a missing or invalid API key, rate limits, or no internet connection.</p></details>
+    <details><summary>How do I change a decision in the bible, for example formal instead of informal address?</summary>
+      <p>Open <code>books/&lt;book&gt;_&lt;language&gt;_work/checkpoint.json</code> in a text editor and edit the <code>bible</code> entry (not <code>book_bible.json</code>, which is only a copy and is overwritten). Then press <em>Rerun preview</em>: the preview chapters are retranslated with the new decisions. Chapters translated in a whole-book run are never retranslated automatically.</p></details>
+    <details><summary>Is the translation ready to publish?</summary>
+      <p>It is a strong draft that has been checked and edited, but no automatic step replaces a human reader. Read at least the preview carefully, and have the whole book read before publishing it.</p></details>
+    <details><summary>What about poems, songs and wordplay?</summary>
+      <p>The bible lists puns, verses and jokes that need a creative equivalent, and the translator is told to recreate the effect instead of translating literally. Occasional verses inside a novel are handled this way; a whole poetry collection needs a human poet-translator.</p></details>
+    <details><summary>Is my data safe?</summary>
+      <p>The app runs only on your computer (<code>127.0.0.1</code>) and refuses requests from other websites, so no web page can start a paid translation or read your key. A key you add is first checked with the provider, then stored encrypted in your system keychain (macOS Keychain or Windows Credential Manager, when the <code>keyring</code> package is installed) or otherwise in the <code>.env</code> file, readable only by your user account. The full key is never shown again in the browser. The book text is sent only to the AI provider you selected, under that provider's terms.</p></details>
+    <details><summary>How do I change or remove my API key?</summary>
+      <p>Click the provider badge in the top right of the <a href="/">Translate</a> page. You can paste a new key to replace the saved one, or remove it from this computer.</p></details>
+    <details><summary>Which books may I translate?</summary>
+      <p>Only books you have the right to process: your own texts, public-domain works, or books whose rights holder has given permission. Do not distribute translations of copyrighted books.</p></details>
+    <details><summary>Can I use it without the web page?</summary>
+      <p>Yes: <code>python book_translator.py book.epub --language czech</code> does the same from the command line. See the README for all options.</p></details>
+  </section>
+</main>
+<footer class="site-footer">
+  <span>Book Translator is free and open source. If it saved you time, a coffee helps keep it going.
+    · <a class="plain" href="https://github.com/LanceDance/translate_epub" target="_blank" rel="noopener">GitHub</a></span>
+  <a class="coffee" href="https://buymeacoffee.com/lancemakedance" target="_blank" rel="noopener"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>Buy me a coffee</a>
+</footer>
+
+</body>
+</html>
