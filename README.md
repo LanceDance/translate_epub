@@ -349,7 +349,7 @@ After `--apply`, run `book_translator.py` again with the same `--workdir`; only 
 - Inline formatting (italics, bold, links) is preserved
 - Duplicate TOC labels from Kobo exports (`Chapter OneChapter One`) are cleaned up
 
-Developed and tested on macOS; Linux should work the same. Windows is not tested yet, and reports are welcome.
+Every release is built for and automatically tested on macOS (Apple Silicon and Intel), Windows and Linux. Day-to-day use is mostly on macOS, so reports from Windows and Linux users are especially welcome.
 
 ---
 
