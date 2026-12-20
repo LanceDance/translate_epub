@@ -116,7 +116,7 @@ The translated EPUBs are next to the working folder (see the table in [Changing 
 | `<workdir>/book_bible.json` | Readable copy of the translation bible |
 | `<workdir>/qa_report.json` | QA, editorial and consistency issues, unresolved items, cost summary |
 | `<workdir>/progress.json` | Current phase, progress and running cost |
-| `<workdir>/job.json`, `<workdir>/run.log` | App only: the run's settings and its log |
+| `<workdir>/job.json`, `<workdir>/run.log` | App only: the run's settings and the log of the current run; the three previous runs are kept as `run.1.log` to `run.3.log` |
 
 ## Helper scripts
 
