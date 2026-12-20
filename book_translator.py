@@ -1790,6 +1790,40 @@ def main():
     if report['unresolved']:LOG.warning('Review unresolved items in %s',report_path)
 
 
+def friendly_error(exc):
+    """A short explanation of a failed run for the app, with what to do next.
+
+    Unknown errors keep their own message; the full traceback is always in the log.
+    """
+    text=str(exc)
+    low=text.casefold()
+    status=getattr(exc,'status_code',None)
+    name=type(exc).__name__
+    resume=' Finished work is saved; press Resume to continue.'
+    if 'credit balance is too low' in low:
+        return ('Your Anthropic account is out of credit. Add credit at console.anthropic.com '
+                '(Plans & Billing).'+resume)
+    if 'insufficient_quota' in low or 'exceeded your current quota' in low:
+        return 'Your OpenAI account has no credit left. Add credit at platform.openai.com (Billing).'+resume
+    if status==401 or name=='AuthenticationError' or 'invalid x-api-key' in low or 'incorrect api key' in low:
+        return ('The API key was rejected. Click the provider badge in the top right, paste a valid key, '
+                'then press Resume.')
+    if status==403 or name=='PermissionDeniedError':
+        return 'Your API key is not allowed to use this model or feature. Check your account at the provider.'
+    if status==404 or name=='NotFoundError':
+        return ('The model is not available for your API account. Check which models your account can use '
+                'at the provider.')
+    if status==429 or name=='RateLimitError':
+        return ('The provider kept refusing requests because of its rate limit. Wait a few minutes and press '
+                'Resume. If it happens again, start the book from the form with Parallel requests set to 1 or 2 '
+                '(under Advanced settings); finished work is kept.')
+    if status in (500,502,503,529) or name in ('InternalServerError','OverloadedError'):
+        return 'The provider is overloaded or temporarily unavailable. Wait a few minutes.'+resume
+    if name in ('APIConnectionError','APITimeoutError','ConnectError','ConnectTimeout'):
+        return 'Could not reach the provider. Check your internet connection.'+resume
+    return text[:500]
+
+
 def run():
     """Entry point: like main(), but records a failure in progress.json for the web UI."""
     try:
@@ -1801,7 +1835,10 @@ def run():
         if exc.code not in (None,0): progress(status='error',error='Stopped with an error; see the log')
         raise
     except Exception as exc:
-        progress(status='error',error=str(exc)[:500])
+        message=friendly_error(exc)
+        if message!=str(exc)[:500]:
+            LOG.error('%s',message)
+        progress(status='error',error=message)
         raise
 
 if __name__=='__main__':run()
