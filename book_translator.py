@@ -364,7 +364,8 @@ BIBLE_KEYS=('style','characters','address','naming','speech','glossary','wordpla
             'recurring_motifs','risks','conventions')
 
 READER=('You are an experienced literary translator reading a novel in full BEFORE translating it into the '
- 'target language. Read the supplied complete chapter text (or chapter part) and record only what a translator '
+ 'target language. Read the supplied text (one or more consecutive chapters, each starting with a [Chapter: label] '
+ 'line, or part of a long chapter) and record only what a translator '
  'must know to make consistent decisions for the whole book. Return JSON with exactly these keys, each a list '
  'of short items (at most 200 characters each):\n'
  '- style (max 6): narrative voice, person, tense, register, rhythm, humour.\n'
@@ -408,55 +409,99 @@ SYNTHESIS=('Create the final translation bible for this novel from the merged re
  'Do not invent facts or claim knowledge beyond the notes.')
 
 
-def analyze_book(api,paras,meta,state,language,concurrency=1):
+MERGE_GROUP=4  # notes merged per REDUCER call
+
+
+def analysis_parts(paras):
+    """Literary text split into reading parts of up to ANALYSIS_PART_CHARS.
+
+    Consecutive short chapters share a part (each marked with a [Chapter: label] line),
+    so a book of many short chapters needs few reads; a long chapter is split.
+    """
+    parts=[];current=[];size=0
+    def flush():
+        nonlocal current,size
+        if current:
+            parts.append({'chapters':[c for c,_ in current],'text':'\n\n'.join(t for _,t in current)})
+        current=[];size=0
+    for label,ps in chapter_groups(paras).items():
+        ps=[p for p in ps if not is_nonliterary(p)]
+        for i,chunk in enumerate(chunks(ps,ANALYSIS_PART_CHARS)):
+            text=f'[Chapter: {label}{" (continued)" if i else ""}]\n'+'\n'.join(p.text for p in chunk)
+            if current and size+len(text)>ANALYSIS_PART_CHARS:
+                flush()
+            current.append((label,text));size+=len(text)
+    flush()
+    return parts
+
+
+def merge_rounds(n):
+    """Number of REDUCER calls needed to bring n notes down to at most MERGE_GROUP."""
+    calls=0
+    while n>MERGE_GROUP:
+        n=-(-n//MERGE_GROUP);calls+=n
+    return calls
+
+
+def analyze_book(api,paras,meta,state,language,concurrency=1,save=None):
     """Read the whole book and build a binding translation bible.
 
     Like a human translator, the model reads the COMPLETE literary text before
-    translating (earlier versions saw only ~1,800 characters per chapter), so late
-    reveals, genders, relationships and wordplay are known up front. The bible also
-    records target-language decisions that must hold for the whole book (formal/
-    informal address, naming, speech), so chapters translated concurrently agree.
-    Analysis stays hierarchical: chapter parts -> pairwise merges -> one synthesis,
-    each with bounded output.
+    translating, so late reveals, genders, relationships and wordplay are known up
+    front. The bible also records target-language decisions that must hold for the
+    whole book (formal/informal address, naming, speech), so chapters translated
+    concurrently agree. Analysis is hierarchical: reading parts -> merges of up to
+    MERGE_GROUP notes -> one synthesis, each with bounded output.
+
+    Every finished read and merge is kept in state['analysis_cache'] and saved via
+    save(), so an interrupted analysis resumes without paying for finished calls.
     """
     if state.get('bible'):
         return state['bible']
 
-    parts=[]
-    for label,ps in chapter_groups(paras).items():
-        ps=[p for p in ps if not is_nonliterary(p)]
-        for i,chunk in enumerate(chunks(ps,ANALYSIS_PART_CHARS)):
-            parts.append({'chapter':label,'part':i+1,'text':'\n'.join(p.text for p in chunk)})
-    LOG.info('Analysis: reading the full text in %d part(s)',len(parts))
-    progress(analysis_parts=len(parts),analysis_done=0)
-    read_count=[0]
-    read_lock=threading.Lock()
+    parts=analysis_parts(paras)
+    cache=state.setdefault('analysis_cache',{})
+    lock=threading.Lock()
+    done={'read':0,'merge':0}
+    total_merges=merge_rounds(len(parts))
+    LOG.info('Analysis: reading the full text in %d part(s), then %d merge(s)',len(parts),total_merges)
+    progress(analysis_parts=len(parts),analysis_done=0,merge_total=total_merges+1,merge_done=0)
 
-    # Leaf reads share no state, so they run concurrently.
-    def read_part(part):
-        result=api.json(READER,{'book':meta,'target_language':language,'chapter':part},2500,2,'analysis')
-        with read_lock:
-            read_count[0]+=1
-            progress(analysis_done=read_count[0],cost_usd=api.total_cost())
+    def cached_call(kind,system,payload,max_output):
+        key=kind+':'+digest(json.dumps(payload,ensure_ascii=False,sort_keys=True))[:24]
+        with lock:
+            hit=cache.get(key)
+        result=hit if hit is not None else api.json(system,payload,max_output,2,'analysis')
+        with lock:
+            cache[key]=result
+            done['read' if kind=='read' else 'merge']+=1
+            if hit is None and save: save()
+        progress(analysis_done=done['read'],merge_done=done['merge'],cost_usd=api.total_cost())
         return result
 
-    notes=run_concurrently(read_part,parts,concurrency)
+    # Leaf reads share no state, so they run concurrently.
+    notes=run_concurrently(
+        lambda part:cached_call('read',READER,{'book':meta,'target_language':language,'chapter':part},6000),
+        parts,concurrency)
 
-    # Pairwise merges keep both input and output bounded. Pairs are consecutive, so
-    # "later" notes really are later in the book. Rounds stay sequential.
+    # Merge consecutive groups, so "later" notes really are later in the book.
+    # Rounds stay sequential; calls within a round run concurrently.
     reductions=notes
-    while len(reductions)>4:
-        pairs=[reductions[i:i+2] for i in range(0,len(reductions),2)]
-        def reduce_pair(pair):
-            return api.json(REDUCER,{'book':meta,'target_language':language,'notes':pair},3500,2,'analysis')
-        reductions=run_concurrently(reduce_pair,pairs,concurrency)
+    while len(reductions)>MERGE_GROUP:
+        groups=[reductions[i:i+MERGE_GROUP] for i in range(0,len(reductions),MERGE_GROUP)]
+        reductions=run_concurrently(
+            lambda group:group[0] if len(group)==1 else
+                cached_call('merge',REDUCER,{'book':meta,'target_language':language,'notes':group},10000),
+            groups,concurrency)
 
     bible=api.json(SYNTHESIS,{'book':meta,'target_language':language,'notes':reductions},
-                   6000,2,'analysis') if reductions else {}
+                   12000,2,'analysis') if reductions else {}
+    progress(merge_done=total_merges+1,cost_usd=api.total_cost())
     bible={k:(bible.get(k) if isinstance(bible.get(k),list) else []) for k in BIBLE_KEYS}
 
     state['bible']=bible
     state['analysis_notes']=notes
+    state.pop('analysis_cache',None)  # only needed until the bible exists
     return bible
 
 
@@ -1467,6 +1512,9 @@ def main():
     args=ap.parse_args()
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO,
                         format='%(asctime)s %(levelname)s %(message)s')
+    if not args.verbose:
+        # One line per API request from the HTTP client drowns the useful log lines.
+        logging.getLogger('httpx').setLevel(logging.WARNING)
     if not args.epub.is_file():ap.error('Input EPUB not found')
     key_name='OPENAI_API_KEY' if args.provider=='openai' else 'ANTHROPIC_API_KEY'
     model_name='OPENAI_MODEL' if args.provider=='openai' else 'ANTHROPIC_MODEL'
@@ -1534,7 +1582,10 @@ def main():
         if isinstance(vals,dict):
             api.usage_by_phase[phase].update({k:int(v) for k,v in vals.items() if k in USAGE_KEYS})
     progress(phase='analysis',title=meta['title'],author=meta['author'],cost_usd=api.total_cost())
-    bible=analyze_book(api,paras,meta,state,args.language,args.concurrency)
+    def save_analysis():
+        state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
+        write_json(checkpoint,state)
+    bible=analyze_book(api,paras,meta,state,args.language,args.concurrency,save_analysis)
     state['api_usage']=dict(api.usage); state['api_usage_by_phase']={k:dict(v) for k,v in api.usage_by_phase.items()}
     write_json(workdir/'book_bible.json',bible);write_json(checkpoint,state)
     groups=chapter_groups(paras)

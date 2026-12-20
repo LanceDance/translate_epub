@@ -268,6 +268,7 @@ def book_info(path: Path) -> dict:
         'author': meta['author'],
         'chapters': len(groups),
         'chars': sum(len(p.text) for p in literary),
+        'analysis_parts': len(bt.analysis_parts(paras)),
         # literary characters per chapter, in reading order, for estimates
         'chapter_chars': [[c, sum(len(p.text) for p in ps if not bt.is_nonliterary(p)),
                            bt.is_story_chapter(c, ps)] for c, ps in groups.items()],
@@ -333,7 +334,7 @@ def save_upload(name: str, body: bytes) -> dict:
 # costs ~$10-13 with Sonnet 5.5 + Haiku 5.5, balanced quality). Prompt-cache savings
 # are ignored, so real costs tend to land in the lower half of the range.
 PHASE_TOKENS = {
-    'analysis': (0.70, 0.15, 'analysis_model'),
+    'analysis': (0, 0, 'analysis_model'),  # priced per call, see analysis_cost()
     'summary': (0.30, 0.03, 'qa_model'),
     'translation': (1.20, 1.00, 'model'),
     'qa': (0.80, 0.05, 'qa_model'),
@@ -349,6 +350,28 @@ def phase_cost(phase: str, chars: int, models: dict) -> float | None:
     if price is None:
         return None
     return (chars * tin * price['input'] + chars * tout * price['output']) / 1_000_000
+
+
+# Reading the book is priced per call: its cost depends on how many reading parts and
+# merges the book needs (see book_translator.analysis_parts), not only on its length.
+# Tokens per call, measured on real runs with Claude Sonnet 5.5.
+ANALYSIS_TOKENS = {
+    'read_prompt': 1800, 'read_out': 2800,    # per reading part, plus the text itself
+    'merge_in': 13000, 'merge_out': 4500,     # per merge of up to 4 notes
+    'synth_in': 20000, 'synth_out': 6000,     # final bible
+}
+
+
+def analysis_cost(info: dict, models: dict) -> float | None:
+    price = bt.MODEL_PRICING_USD_PER_MILLION.get(models['analysis_model'])
+    if price is None:
+        return None
+    t = ANALYSIS_TOKENS
+    parts = info['analysis_parts']
+    merges = bt.merge_rounds(parts)
+    tokens_in = info['chars'] / 4 + parts * t['read_prompt'] + merges * t['merge_in'] + t['synth_in']
+    tokens_out = parts * t['read_out'] + merges * t['merge_out'] + t['synth_out']
+    return (tokens_in * price['input'] + tokens_out * price['output']) / 1_000_000
 
 
 def estimate(settings: dict) -> dict:
@@ -377,7 +400,9 @@ def estimate(settings: dict) -> dict:
     if preview == 0 and not settings.get('skip_consistency') and not state.get('consistency_complete'):
         phases['consistency'] = info['chars']
 
-    costs = {p: phase_cost(p, n, models) for p, n in phases.items() if n}
+    costs = {p: phase_cost(p, n, models) for p, n in phases.items() if n and p != 'analysis'}
+    if phases['analysis']:
+        costs['analysis'] = analysis_cost(info, models)
     unknown = [models[PHASE_TOKENS[p][2]] for p, c in costs.items() if c is None]
     total = sum(c for c in costs.values() if c)
     return {

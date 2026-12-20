@@ -585,7 +585,11 @@ function phaseLine(j) {
   if (j.status === 'done') return 'The whole book is translated.';
   if (j.status === 'preview_done') return 'Preview ready. Read it; if it works, translate the whole book.';
   let line = PHASES[p.phase] || p.phase || '';
-  if (p.phase === 'analysis' && p.analysis_parts) line += ` — ${p.analysis_done || 0} of ${p.analysis_parts} parts`;
+  if (p.phase === 'analysis' && p.analysis_parts) {
+    line = (p.analysis_done || 0) < p.analysis_parts
+      ? `${line} — ${p.analysis_done || 0} of ${p.analysis_parts} parts`
+      : `Building the translation bible — ${p.merge_done || 0} of ${p.merge_total || 1} steps`;
+  }
   if (p.phase === 'translation' && p.chapters_total) {
     const pct = p.paragraphs_total ? Math.round(100 * (p.paragraphs_done || 0) / p.paragraphs_total) : 0;
     line += ` — ${p.chapters_done || 0} of ${p.chapters_total} chapters done, ${pct}% of paragraphs`;
@@ -596,7 +600,8 @@ function phaseLine(j) {
 function barWidth(j) {
   const p = j.progress || {};
   if (j.status === 'done' || j.status === 'preview_done') return 100;
-  if (p.phase === 'analysis' && p.analysis_parts) return 15 * (p.analysis_done || 0) / p.analysis_parts;
+  if (p.phase === 'analysis' && p.analysis_parts)
+    return 11 * (p.analysis_done || 0) / p.analysis_parts + 4 * (p.merge_done || 0) / (p.merge_total || 1);
   if (p.phase === 'translation' && p.paragraphs_total) return 15 + 75 * (p.paragraphs_done || 0) / p.paragraphs_total;
   if (p.phase === 'consistency') return 92;
   if (p.phase === 'export') return 97;
