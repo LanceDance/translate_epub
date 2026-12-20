@@ -175,6 +175,11 @@
   .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; border-radius: 999px; }
   .job .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .job .actions a { text-decoration: none; }
+  .saved { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
+  .saved div { line-height: 1.9; min-width: 0; }
+  .saved .link { padding: 0 4px; font-size: 13px; }
+  .saved code { font: 12.5px ui-monospace, Menlo, monospace; color: var(--ink); background: var(--bg);
+                border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; overflow-wrap: anywhere; user-select: all; }
   pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
             font: 12px/1.45 ui-monospace, Menlo, monospace; max-height: 320px; overflow: auto;
             white-space: pre-wrap; word-break: break-word; margin: 12px 0 0; }
@@ -585,7 +590,11 @@ function phaseLine(j) {
   if (j.status === 'done') return 'The whole book is translated.';
   if (j.status === 'preview_done') return 'Preview ready. Read it; if it works, translate the whole book.';
   let line = PHASES[p.phase] || p.phase || '';
-  if (p.phase === 'analysis' && p.analysis_parts) line += ` — ${p.analysis_done || 0} of ${p.analysis_parts} parts`;
+  if (p.phase === 'analysis' && p.analysis_parts) {
+    line = (p.analysis_done || 0) < p.analysis_parts
+      ? `${line} — ${p.analysis_done || 0} of ${p.analysis_parts} parts`
+      : `Building the translation bible — ${p.merge_done || 0} of ${p.merge_total || 1} steps`;
+  }
   if (p.phase === 'translation' && p.chapters_total) {
     const pct = p.paragraphs_total ? Math.round(100 * (p.paragraphs_done || 0) / p.paragraphs_total) : 0;
     line += ` — ${p.chapters_done || 0} of ${p.chapters_total} chapters done, ${pct}% of paragraphs`;
@@ -596,7 +605,8 @@ function phaseLine(j) {
 function barWidth(j) {
   const p = j.progress || {};
   if (j.status === 'done' || j.status === 'preview_done') return 100;
-  if (p.phase === 'analysis' && p.analysis_parts) return 15 * (p.analysis_done || 0) / p.analysis_parts;
+  if (p.phase === 'analysis' && p.analysis_parts)
+    return 11 * (p.analysis_done || 0) / p.analysis_parts + 4 * (p.merge_done || 0) / (p.merge_total || 1);
   if (p.phase === 'translation' && p.paragraphs_total) return 15 + 75 * (p.paragraphs_done || 0) / p.paragraphs_total;
   if (p.phase === 'consistency') return 92;
   if (p.phase === 'export') return 97;
@@ -635,6 +645,11 @@ async function renderJobs() {
       if (j.status === 'stopped' || j.status === 'error') actions.push(`<button class="primary" data-run="${esc(j.id)}">Resume</button>`);
     }
     actions.push(`<button class="link" data-log="${esc(j.id)}">${openLogs.has(j.id) ? 'Hide log' : 'Show log'}</button>`);
+    const revealLabel = { mac: 'Show in Finder', windows: 'Show in Explorer' }[CONFIG && CONFIG.platform] || 'Open folder';
+    const saved = [[j.output_path, 'final', 'Translation'], [j.preview_path, 'preview', 'Preview']]
+      .filter(([path]) => path)
+      .map(([path, kind, label]) => `<div><span>${label} saved to</span> <code>${esc(path)}</code>
+        <button class="link" data-reveal="${esc(j.id)}" data-kind="${kind}">${revealLabel}</button></div>`).join('');
     return `<div class="job" data-id="${esc(j.id)}">
       <div class="book-icon">${initial({ title: j.title })}</div>
       <div class="job-main">
@@ -645,6 +660,7 @@ async function renderJobs() {
         <div class="bar"><div style="width:${barWidth(j)}%"></div></div>
         <div class="meta">${esc(phaseLine(j))}${p.cost_usd != null ? ` · ${usd(p.cost_usd)} so far` : ''}${elapsed(p) ? ` · ${elapsed(p)}` : ''}</div>
         <div class="actions">${actions.join('')}</div>
+        ${saved ? `<div class="saved">${saved}</div>` : ''}
         ${openLogs.has(j.id) ? `<pre class="log" id="log-${esc(j.id)}">${esc(logText[j.id] || 'Loading…')}</pre>` : ''}
       </div>
     </div>`;
@@ -671,6 +687,7 @@ $('jobs').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('button');
   if (!btn) return;
   try {
+    if (btn.dataset.reveal) { await post(`/api/jobs/${encodeURIComponent(btn.dataset.reveal)}/reveal`, { kind: btn.dataset.kind }); return; }
     if (btn.dataset.log) { openLogs.has(btn.dataset.log) ? openLogs.delete(btn.dataset.log) : openLogs.add(btn.dataset.log); }
     else if (btn.dataset.stop) { if (!confirm('Stop the translation? Finished work stays saved.')) return; btn.disabled = true; await post(`/api/jobs/${encodeURIComponent(btn.dataset.stop)}/stop`, {}); }
     else if (btn.dataset.run) {
@@ -697,7 +714,8 @@ $('start').addEventListener('click', async () => {
   try {
     await post('/api/jobs', settings());
     msg.dataset.kind = 'result'; msg.className = 'msg';
-    msg.textContent = 'Started. Progress is shown below; you can close this page.';
+    msg.textContent = 'Translation started. Follow it under Translations below. You can close this page and come back later.';
+    setTimeout(() => { if (msg.dataset.kind === 'result' && !msg.classList.contains('err')) { msg.dataset.kind = ''; updateStart(); } }, 12000);
     renderJobs();
   } catch (err) { msg.dataset.kind = 'result'; msg.className = 'msg err'; msg.textContent = err.message; }
   updateStart();
