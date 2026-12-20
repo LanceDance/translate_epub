@@ -294,6 +294,7 @@ class Paragraph:
     tag: str
     file: str
     path: tuple[int,...]
+    boilerplate: bool = False  # watermark/footer repeated across the book; kept as is
 
 
 def element_at(root,path):
@@ -349,7 +350,30 @@ def parse_epub(src):
         trees[name]=root
         paras.extend(paragraphs(root,name,f'{n+1:03d}:{Path(name).stem}'))
     if not paras: raise ValueError('No translatable paragraphs found')
+    mark_boilerplate(paras)
     return raw,infos,trees,paras,{'title':title,'author':author,'opf':opf_name}
+
+
+_WEB_MARK=re.compile(r'(?i)(\bwww\.|https?://|@|\b[\w-]+\.(com|net|org|info|io|co|ru|me)\b)')
+
+
+def mark_boilerplate(paras,min_chapters=3):
+    """Mark watermark/footer lines (e.g. a download site's address at the end of every
+    chapter) so they are kept as they are instead of being sent to the model.
+
+    Only short lines that contain a web address and repeat in several chapters qualify;
+    repeated literary lines (place headers such as "London") are still translated.
+    """
+    chapters={}
+    for p in paras:
+        text=p.text.strip()
+        if len(text)<=80 and _WEB_MARK.search(text):
+            chapters.setdefault(text,set()).add(p.chapter)
+    repeated={t for t,cs in chapters.items() if len(cs)>=min_chapters}
+    for p in paras:
+        if p.text.strip() in repeated:
+            p.boilerplate=True
+    return repeated
 
 
 def chunks(items,max_chars):
@@ -935,6 +959,7 @@ def is_story_chapter(chapter,ps):
 
 
 def is_nonliterary(p):
+    if p.boilerplate: return True
     stem=Path(p.file).stem.casefold().replace('_','-').replace(' ','-')
     chapter=p.chapter.casefold()
     return any(x in stem for x in NONLITERARY_STEMS) or chapter.endswith(':cover') or ':cover-' in chapter
@@ -1701,6 +1726,7 @@ def main():
                 with state_lock:
                     report['unresolved'].append({'chapter':chapter,'batch':idx,'stage':'translation','error':str(exc)})
                     write_json(report_path,report)
+                    checkpoint_save()  # keep the cost of the failed attempts
                 LOG.error('Stopped rather than silently leaving source text untranslated: %s',exc)
                 raise
         with state_lock:
