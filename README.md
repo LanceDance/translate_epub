@@ -76,13 +76,13 @@ Never commit `.env`.
 python app.py
 ```
 
-Then open <http://127.0.0.1:8000>. The interface is in Czech and needs nothing beyond the packages above.
+Then open <http://127.0.0.1:8000>. It needs nothing beyond the packages above.
 
 - **Choose a book:** drag an EPUB onto the page, or put it in the `books/` folder.
 - **Cost estimate before you start:** shown for the preview or the whole book, based on the book's length and the selected models. After a preview, it covers only the remaining chapters.
-- **Run a preview or the whole book:** "Přeložit celou knihu" continues after a preview without retranslating finished chapters.
+- **Run a preview or the whole book:** "Translate the whole book" continues after a preview without retranslating finished chapters.
 - **Track progress and cost:** live progress per phase (reading the book, translating chapters, consistency audit, export), the running cost and the log.
-- **Stop and resume:** "Pokračovat" resumes from the last saved batch.
+- **Stop and resume:** "Resume" continues from the last saved batch.
 - **Download** the preview or the finished translation.
 
 Every translation runs as a separate `book_translator.py` process. You can close the browser tab, or stop the server with Ctrl+C, and the translation keeps running; after a restart of `app.py` its progress is shown again. Uploaded books, checkpoints (`books/<book>_<language>_work/`, including `run.log`) and translated EPUBs are all stored in `books/`. Use `--port` to change the port and `--books` to use another folder.

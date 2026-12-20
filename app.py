@@ -77,7 +77,7 @@ _book_lock = threading.Lock()
 def book_path(name: str) -> Path:
     path = BOOKS / Path(str(name)).name
     if path.suffix.lower() != '.epub' or not path.is_file():
-        raise ApiError(404, 'Kniha nenalezena')
+        raise ApiError(404, 'Book not found')
     return path
 
 
@@ -140,9 +140,9 @@ def list_books() -> list:
 def save_upload(name: str, body: bytes) -> dict:
     name = SAFE_NAME.sub('_', Path(name).name).strip() or 'book.epub'
     if not name.lower().endswith('.epub'):
-        raise ApiError(400, 'Nahrajte soubor .epub')
+        raise ApiError(400, 'Upload an .epub file')
     if not body.startswith(b'PK'):
-        raise ApiError(400, 'Soubor není platný EPUB (ZIP)')
+        raise ApiError(400, 'Not a valid EPUB (ZIP) file')
     BOOKS.mkdir(exist_ok=True)
     path = BOOKS / name
     tmp = path.with_suffix('.upload')
@@ -151,7 +151,7 @@ def save_upload(name: str, body: bytes) -> dict:
         bt.parse_epub(tmp)
     except Exception as exc:
         tmp.unlink(missing_ok=True)
-        raise ApiError(400, f'EPUB nelze načíst: {exc}')
+        raise ApiError(400, f'Cannot read the EPUB: {exc}')
     os.replace(tmp, path)
     return public_book(book_info(path))
 
@@ -232,7 +232,7 @@ class ApiError(Exception):
 def safe_language(language: str) -> str:
     language = re.sub(r'[^\w-]+', '', str(language or '').strip().lower(), flags=re.UNICODE)
     if not language:
-        raise ApiError(400, 'Zadejte cílový jazyk')
+        raise ApiError(400, 'Enter a target language')
     return language
 
 
@@ -243,14 +243,14 @@ def workdir_for(book: str, language: str) -> Path:
 def job_dir(job_id: str) -> Path:
     path = BOOKS / Path(str(job_id)).name
     if not path.name.endswith('_work') or not (path / 'job.json').is_file():
-        raise ApiError(404, 'Překlad nenalezen')
+        raise ApiError(404, 'Translation not found')
     return path
 
 
 def resolved_models(settings: dict) -> dict:
     provider = settings.get('provider') or config()['default_provider']
     if provider not in ('anthropic', 'openai'):
-        raise ApiError(400, 'Neznámý poskytovatel')
+        raise ApiError(400, 'Unknown provider')
     defaults = default_models(provider)
     return {k: (str(settings.get(k) or '').strip() or v) for k, v in defaults.items()}
 
@@ -318,10 +318,10 @@ def start_job(settings: dict) -> dict:
     models = resolved_models(settings)
     key_name = 'ANTHROPIC_API_KEY' if provider == 'anthropic' else 'OPENAI_API_KEY'
     if not os.environ.get(key_name):
-        raise ApiError(400, f'Chybí {key_name} v souboru .env')
+        raise ApiError(400, f'{key_name} is missing in .env')
     quality = settings.get('quality', 'balanced')
     if quality not in ('fast', 'balanced', 'thorough'):
-        raise ApiError(400, 'Neplatná kvalita')
+        raise ApiError(400, 'Invalid quality')
     preview = max(0, int(settings.get('preview_chapters') or 0))
     concurrency = min(16, max(1, int(settings.get('concurrency') or 4)))
     batch_chars = min(60000, max(2000, int(settings.get('batch_chars') or 20000)))
@@ -331,12 +331,12 @@ def start_job(settings: dict) -> dict:
     job_id = workdir.name
     old = bt.read_json(workdir / 'job.json', {})
     if is_running(job_id, bt.read_json(workdir / 'progress.json', {})):
-        raise ApiError(409, 'Tento překlad už běží')
+        raise ApiError(409, 'This translation is already running')
     old_models = {k: old.get('settings', {}).get(k) for k in models}
     if old and (workdir / 'checkpoint.json').exists() and old_models != models:
-        raise ApiError(409, 'Kniha je rozpracovaná s jinými modely ('
+        raise ApiError(409, 'This book is in progress with other models ('
                        + ', '.join(f'{v}' for v in old_models.values())
-                       + '). Ponechte původní modely, jinak by se musela přeložit znovu.')
+                       + '). Keep the original models, otherwise it would have to be translated again.')
 
     output = BOOKS / f'{book.stem}_{language}.epub'
     clean = {'book': book.name, 'language': language, 'provider': provider, **models,
@@ -386,7 +386,7 @@ def stop_job(job_id: str) -> dict:
         proc = PROCESSES.get(job_id)
     pid = proc.pid if proc is not None else prog.get('pid')
     if not is_running(job_id, prog) or not pid:
-        raise ApiError(409, 'Překlad neběží')
+        raise ApiError(409, 'The translation is not running')
     try:
         os.killpg(int(pid), signal.SIGTERM)
     except ProcessLookupError:
@@ -418,7 +418,7 @@ def download_path(job_id: str, kind: str) -> Path:
     if kind == 'preview':
         output = output.with_name(output.stem + '_preview.epub')
     if output.parent != BOOKS or not output.is_file():
-        raise ApiError(404, 'Soubor zatím neexistuje')
+        raise ApiError(404, 'The file does not exist yet')
     return output
 
 
@@ -447,18 +447,18 @@ class Handler(BaseHTTPRequestHandler):
     def body(self) -> bytes:
         length = int(self.headers.get('Content-Length') or 0)
         if length > MAX_UPLOAD:
-            raise ApiError(413, 'Soubor je příliš velký')
+            raise ApiError(413, 'File too large')
         return self.rfile.read(length)
 
     def json_body(self) -> dict:
         if not (self.headers.get('Content-Type') or '').startswith('application/json'):
-            raise ApiError(415, 'Očekáván JSON')
+            raise ApiError(415, 'Expected JSON')
         try:
             data = json.loads(self.body() or b'{}')
         except ValueError:
-            raise ApiError(400, 'Neplatný JSON')
+            raise ApiError(400, 'Invalid JSON')
         if not isinstance(data, dict):
-            raise ApiError(400, 'Neplatný JSON')
+            raise ApiError(400, 'Invalid JSON')
         return data
 
     def dispatch(self, method: str):
@@ -505,7 +505,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': str(exc)}, exc.status)
         except Exception as exc:
             print(f'Error handling {method} {self.path}: {exc!r}', file=sys.stderr)
-            return self.send_json({'error': f'Chyba serveru: {exc}'}, 500)
+            return self.send_json({'error': f'Server error: {exc}'}, 500)
 
     def send_file(self, path: Path, content_type: str, download: str | None = None):
         data = path.read_bytes()

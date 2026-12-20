@@ -1,165 +1,245 @@
 <!doctype html>
-<html lang="cs">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Překladač knih</title>
+<title>Book Translator</title>
 <style>
   :root {
-    --bg: #f6f5f2; --card: #fff; --ink: #1d1d1b; --muted: #6b6a66; --line: #e4e2dc;
-    --accent: #2d5f8b; --accent-ink: #fff; --ok: #2f7d4f; --warn: #a3620a; --err: #b3372f;
-    --soft: #eef3f8; --radius: 10px;
+    --bg: #f5f4f0; --card: #fff; --ink: #1c1c1a; --muted: #6b6a65; --faint: #9a9892; --line: #e3e1da;
+    --accent: #2d5f8b; --accent-ink: #fff; --soft: #edf3f9; --soft-line: #b9cfe4;
+    --ok: #2f7d4f; --warn: #a3620a; --err: #b3372f; --radius: 12px;
+    --shadow: 0 1px 2px rgba(0,0,0,.04), 0 2px 8px rgba(0,0,0,.04);
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #161615; --card: #1f1f1e; --ink: #ecebe7; --muted: #a09f9a; --line: #33322f;
-            --accent: #6fa3d4; --accent-ink: #10202f; --ok: #6cc08f; --warn: #e0a54a; --err: #ec7a70;
-            --soft: #22303d; }
+    :root { --bg: #151514; --card: #1e1e1d; --ink: #ecebe6; --muted: #a3a29c; --faint: #75746f; --line: #32312e;
+            --accent: #74a8d8; --accent-ink: #0f1e2c; --soft: #1d2a37; --soft-line: #3b5670;
+            --ok: #6cc08f; --warn: #e0a54a; --err: #ec7a70; --shadow: none; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--ink);
          font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
-  header { max-width: 980px; margin: 0 auto; padding: 28px 20px 8px; display: flex;
-           align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-  h1 { font-size: 22px; margin: 0; letter-spacing: -0.01em; }
-  h2 { font-size: 16px; margin: 0 0 14px; }
-  main { max-width: 980px; margin: 0 auto; padding: 8px 20px 60px; display: grid; gap: 18px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
-  .keys { display: flex; gap: 8px; font-size: 13px; color: var(--muted); }
-  .pill { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 12.5px;
-          border: 1px solid var(--line); white-space: nowrap; }
+  header { max-width: 920px; margin: 0 auto; padding: 32px 20px 12px; display: flex;
+           align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  h1 { font-size: 22px; margin: 0; letter-spacing: -0.015em; display: flex; align-items: center; gap: 10px; }
+  h1 svg { color: var(--accent); }
+  main { max-width: 920px; margin: 0 auto; padding: 8px 20px 64px; display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
+          padding: 24px; box-shadow: var(--shadow); }
+  .card > h2 { font-size: 17px; margin: 0 0 20px; letter-spacing: -0.01em; }
+
+  /* numbered steps */
+  .step { margin-top: 26px; }
+  .step:first-of-type { margin-top: 0; }
+  .step-title { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14.5px; margin-bottom: 12px; }
+  .step-title .num { width: 22px; height: 22px; border-radius: 50%; background: var(--soft); color: var(--accent);
+                     display: grid; place-items: center; font-size: 12.5px; font-weight: 700; flex: none; }
+
+  .keys { display: flex; gap: 8px; }
+  .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px;
+          font-size: 12.5px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
   .pill.ok { color: var(--ok); border-color: currentColor; }
   .pill.err { color: var(--err); border-color: currentColor; }
   .pill.warn { color: var(--warn); border-color: currentColor; }
   .pill.run { color: var(--accent); border-color: currentColor; }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  input, select { width: 100%; padding: 8px 10px; border: 1px solid var(--line); border-radius: 7px;
+  .pill.run::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor;
+                      animation: pulse 1.4s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  input, select { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
                   background: var(--card); color: var(--ink); font: inherit; }
-  input[type=checkbox] { width: auto; margin-right: 6px; }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
-  button { font: inherit; border-radius: 7px; padding: 8px 14px; cursor: pointer;
+  input:focus, select:focus, button:focus-visible, .dropzone:focus-visible, .mode-card:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 1px; }
+  input[type=checkbox] { width: auto; margin: 0 7px 0 0; accent-color: var(--accent); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
+  .row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+  button { font: inherit; border-radius: 8px; padding: 8px 14px; cursor: pointer;
            border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  button:hover:not(:disabled) { border-color: var(--faint); }
   button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); border-color: var(--accent); }
+  button.big { padding: 12px 22px; font-size: 15.5px; }
   button.danger { color: var(--err); }
-  button:disabled { opacity: .5; cursor: default; }
-  .drop { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 16px; text-align: center;
-          color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s; }
-  .drop.over { border-color: var(--accent); background: var(--soft); }
-  .bookinfo { font-size: 13.5px; color: var(--muted); margin-top: 6px; min-height: 1.5em; }
-  .mode { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-  .mode label.opt { border: 1px solid var(--line); border-radius: var(--radius); padding: 12px; cursor: pointer;
-                    color: var(--ink); margin: 0; }
-  .mode label.opt:has(input:checked) { border-color: var(--accent); background: var(--soft); }
-  .mode .opt small { display: block; color: var(--muted); margin-top: 2px; }
-  .estimate { background: var(--soft); border-radius: var(--radius); padding: 12px 14px; font-size: 14px; }
-  .estimate strong { font-size: 18px; }
+  button.link { border: 0; background: none; color: var(--accent); padding: 4px 6px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  /* book picker */
+  .dropzone { border: 1.5px dashed var(--line); border-radius: var(--radius); padding: 30px 20px; text-align: center;
+              cursor: pointer; transition: border-color .15s, background .15s; background: var(--bg); }
+  .dropzone:hover, .dropzone.over { border-color: var(--accent); background: var(--soft); }
+  .dropzone svg { color: var(--accent); margin-bottom: 8px; }
+  .dropzone .big-line { font-size: 15.5px; font-weight: 600; }
+  .dropzone .big-line span { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+  .dropzone .small-line { color: var(--muted); font-size: 13px; margin-top: 4px; }
+  .library { margin-top: 14px; }
+  .library-title { font-size: 13px; color: var(--muted); margin-bottom: 8px; }
+  .library-list { display: grid; gap: 8px; }
+  .book-row { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 10px 12px;
+              border-radius: 10px; }
+  .book-row:hover:not(:disabled) { border-color: var(--accent); background: var(--soft); }
+  .book-icon { width: 34px; height: 44px; border-radius: 4px 7px 7px 4px; flex: none; display: grid; place-items: center;
+               background: linear-gradient(135deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #000));
+               color: var(--accent-ink); font-weight: 700; font-size: 15px; box-shadow: inset 3px 0 0 rgba(0,0,0,.18); }
+  .book-icon.big { width: 48px; height: 64px; font-size: 21px; }
+  .book-text { min-width: 0; flex: 1; }
+  .book-text .t { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .book-text .a, .book-text .s { color: var(--muted); font-size: 13px; }
+  .selected-book { display: flex; align-items: center; gap: 16px; padding: 16px; border: 1.5px solid var(--soft-line);
+                   background: var(--soft); border-radius: var(--radius); }
+  .selected-book .book-text .t { font-size: 16.5px; }
+  .selected-book.over { border-color: var(--accent); border-style: dashed; }
+
+  /* mode cards */
+  .modes { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  @media (max-width: 640px) { .modes { grid-template-columns: 1fr; } }
+  .mode-card { position: relative; display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 18px;
+               border: 1.5px solid var(--line); border-radius: var(--radius); background: var(--card); cursor: pointer;
+               transition: border-color .15s, background .15s, box-shadow .15s; }
+  .mode-card:hover { border-color: var(--soft-line); }
+  .mode-card[aria-checked=true] { border-color: var(--accent); background: var(--soft);
+                                  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .mode-card .check { position: absolute; top: 16px; right: 16px; width: 20px; height: 20px; border-radius: 50%;
+                      border: 1.5px solid var(--line); display: grid; place-items: center; background: var(--card); }
+  .mode-card[aria-checked=true] .check { border-color: var(--accent); background: var(--accent); color: var(--accent-ink); }
+  .mode-card .check svg { display: none; }
+  .mode-card[aria-checked=true] .check svg { display: block; }
+  .mode-card .label { font-size: 13px; color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+  .mode-card .name { font-size: 18px; font-weight: 650; letter-spacing: -0.01em; padding-right: 28px; }
+  .mode-card .desc { color: var(--muted); font-size: 13.5px; }
+  .mode-card .price { margin-top: auto; padding-top: 10px; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+  .mode-card .price small { display: block; font-size: 12.5px; font-weight: 400; color: var(--muted); letter-spacing: 0; }
+  .stepper { display: inline-flex; align-items: center; border: 1px solid var(--line); border-radius: 8px;
+             background: var(--card); overflow: hidden; vertical-align: middle; margin: 0 2px; }
+  .stepper button { border: 0; border-radius: 0; padding: 2px 10px; background: none; font-weight: 600; }
+  .stepper span { min-width: 22px; text-align: center; font-weight: 600; color: var(--ink); }
+
+  .hint { color: var(--muted); font-size: 13px; }
   details summary { cursor: pointer; color: var(--muted); font-size: 14px; }
-  details[open] summary { margin-bottom: 12px; }
+  details[open] summary { margin-bottom: 14px; }
+  .footer { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;
+            margin-top: 26px; padding-top: 20px; border-top: 1px solid var(--line); }
   .msg { font-size: 14px; }
   .msg.err { color: var(--err); }
-  .job { border-top: 1px solid var(--line); padding: 14px 0; }
-  .job:first-of-type { border-top: 0; padding-top: 0; }
-  .job .top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+
+  /* jobs */
+  .job { border-top: 1px solid var(--line); padding: 16px 0; display: flex; gap: 14px; }
+  .job:first-child { border-top: 0; padding-top: 0; }
+  .job:last-child { padding-bottom: 0; }
+  .job-main { flex: 1; min-width: 0; }
+  .job .top { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
   .job .title { font-weight: 600; }
   .job .meta { color: var(--muted); font-size: 13px; }
   .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
-  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; }
-  .job .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; border-radius: 999px; }
+  .job .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .job .actions a { text-decoration: none; }
-  pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 10px;
+  pre.log { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px;
             font: 12px/1.45 ui-monospace, Menlo, monospace; max-height: 320px; overflow: auto;
-            white-space: pre-wrap; word-break: break-word; margin: 10px 0 0; }
-  .empty { color: var(--muted); font-size: 14px; }
-  .hint { color: var(--muted); font-size: 13px; }
+            white-space: pre-wrap; word-break: break-word; margin: 12px 0 0; }
+  .empty { color: var(--muted); font-size: 14px; margin: 0; }
 </style>
 </head>
 <body>
 <header>
-  <h1>Překladač knih</h1>
+  <h1><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>Book Translator</h1>
   <div class="keys" id="keys"></div>
 </header>
 <main>
   <section class="card">
-    <h2>Nový překlad</h2>
-    <div class="grid" style="grid-template-columns: 2fr 1fr;">
-      <div>
-        <label for="book">Kniha</label>
-        <select id="book"><option value="">— vyberte nebo nahrajte EPUB —</option></select>
-        <div class="bookinfo" id="bookinfo"></div>
-      </div>
-      <div>
-        <label>&nbsp;</label>
-        <div class="drop" id="drop">Přetáhněte EPUB sem<br><small>nebo klikněte</small></div>
-        <input type="file" id="file" accept=".epub" hidden>
-      </div>
+    <h2>New translation</h2>
+
+    <div class="step">
+      <div class="step-title"><span class="num">1</span>Book</div>
+      <div id="picker"></div>
+      <input type="file" id="file" accept=".epub,application/epub+zip" hidden>
     </div>
 
-    <div class="grid" style="margin-top: 14px;">
-      <div>
-        <label for="language">Cílový jazyk</label>
-        <input id="language" value="czech" list="languages">
-        <datalist id="languages">
-          <option value="czech"><option value="slovak"><option value="german"><option value="polish">
-          <option value="french"><option value="spanish"><option value="italian">
-        </datalist>
-      </div>
-      <div>
-        <label for="provider">Poskytovatel</label>
-        <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option></select>
-      </div>
-      <div>
-        <label for="quality">Kvalita</label>
-        <select id="quality">
-          <option value="balanced">Vyvážená (doporučeno)</option>
-          <option value="thorough">Důkladná</option>
-          <option value="fast">Rychlá (bez kontroly)</option>
-        </select>
-      </div>
-    </div>
-
-    <div style="margin-top: 16px;">
-      <div class="mode">
-        <label class="opt"><input type="radio" name="mode" value="preview" checked> Ukázka
-          <small>Přečte celou knihu, sestaví bibli a přeloží prvních <input id="previewN" type="number" min="1" max="20" value="2" style="width: 56px; padding: 2px 6px;"> kapitol</small></label>
-        <label class="opt"><input type="radio" name="mode" value="full"> Celá kniha
-          <small>Pokračuje i po ukázce, hotové kapitoly se nepřekládají znovu</small></label>
-      </div>
-    </div>
-
-    <details style="margin-top: 16px;">
-      <summary>Pokročilé nastavení</summary>
+    <div class="step">
+      <div class="step-title"><span class="num">2</span>Translation</div>
       <div class="grid">
-        <div><label for="model">Model pro překlad</label><input id="model" list="modellist"></div>
-        <div><label for="analysis_model">Model pro analýzu</label><input id="analysis_model" list="modellist"></div>
-        <div><label for="qa_model">Model pro kontrolu</label><input id="qa_model" list="modellist"></div>
-        <datalist id="modellist"></datalist>
-        <div><label for="concurrency">Souběžná volání</label><input id="concurrency" type="number" min="1" max="16" value="4"></div>
-        <div><label for="batch_chars">Znaků v dávce</label><input id="batch_chars" type="number" min="2000" max="60000" step="1000" value="20000"></div>
+        <div>
+          <label for="language">Target language</label>
+          <input id="language" value="czech" list="languages">
+          <datalist id="languages">
+            <option value="czech"><option value="slovak"><option value="german"><option value="polish">
+            <option value="french"><option value="spanish"><option value="italian">
+          </datalist>
+        </div>
+        <div>
+          <label for="provider">Provider</label>
+          <select id="provider"><option value="anthropic">Anthropic (Claude)</option><option value="openai">OpenAI</option></select>
+        </div>
+        <div>
+          <label for="quality">Quality</label>
+          <select id="quality">
+            <option value="balanced">Balanced (recommended)</option>
+            <option value="thorough">Thorough</option>
+            <option value="fast">Fast (no QA)</option>
+          </select>
+        </div>
       </div>
-      <div class="row" style="margin-top: 12px;">
-        <label style="margin:0;color:var(--ink)"><input type="checkbox" id="skip_editing">Bez redakčního čtení</label>
-        <label style="margin:0;color:var(--ink)"><input type="checkbox" id="skip_consistency">Bez kontroly konzistence</label>
+      <details style="margin-top: 14px;">
+        <summary>Advanced settings</summary>
+        <div class="grid">
+          <div><label for="model">Translation model</label><input id="model" list="modellist"></div>
+          <div><label for="analysis_model">Analysis model</label><input id="analysis_model" list="modellist"></div>
+          <div><label for="qa_model">QA model</label><input id="qa_model" list="modellist"></div>
+          <datalist id="modellist"></datalist>
+          <div><label for="concurrency">Parallel requests</label><input id="concurrency" type="number" min="1" max="16" value="4"></div>
+          <div><label for="batch_chars">Characters per batch</label><input id="batch_chars" type="number" min="2000" max="60000" step="1000" value="20000"></div>
+        </div>
+        <div class="row" style="margin-top: 12px; gap: 20px;">
+          <label style="margin:0;color:var(--ink);display:flex;align-items:center"><input type="checkbox" id="skip_editing">Skip editorial read</label>
+          <label style="margin:0;color:var(--ink);display:flex;align-items:center"><input type="checkbox" id="skip_consistency">Skip consistency audit</label>
+        </div>
+        <p class="hint">A book in progress cannot switch to other models; it would have to be translated again.</p>
+      </details>
+    </div>
+
+    <div class="step">
+      <div class="step-title"><span class="num">3</span>What to translate</div>
+      <div class="modes" role="radiogroup" aria-label="What to translate">
+        <div class="mode-card" role="radio" tabindex="0" data-mode="preview" aria-checked="true">
+          <span class="check"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
+          <span class="label">Recommended first</span>
+          <span class="name">Preview</span>
+          <span class="desc">Reads the whole book, builds the translation bible and translates the first
+            <span class="stepper"><button type="button" data-step="-1" aria-label="Fewer chapters">−</button><span id="previewN">2</span><button type="button" data-step="1" aria-label="More chapters">+</button></span>
+            story chapters, so you can check the style before paying for the rest.</span>
+          <span class="price" id="price-preview">—</span>
+        </div>
+        <div class="mode-card" role="radio" tabindex="-1" data-mode="full" aria-checked="false">
+          <span class="check"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg></span>
+          <span class="label">Full run</span>
+          <span class="name">Whole book</span>
+          <span class="desc">Translates every chapter, then runs the consistency audit and builds the final EPUB. Chapters finished in a preview are not translated again.</span>
+          <span class="price" id="price-full">—</span>
+        </div>
       </div>
-      <p class="hint">Rozpracovanou knihu nelze přepnout na jiné modely, přeložila by se znovu.</p>
-    </details>
+      <p class="hint" id="estimate-note" style="margin: 10px 0 0;"></p>
+    </div>
 
-    <div class="estimate" id="estimate" style="margin-top: 16px;">Vyberte knihu pro odhad ceny.</div>
-
-    <div class="row" style="margin-top: 16px;">
-      <button class="primary" id="start" disabled>Spustit</button>
-      <span class="msg" id="startmsg"></span>
+    <div class="footer">
+      <span class="msg" id="startmsg"><span class="hint">Choose a book to start.</span></span>
+      <button class="primary big" id="start" disabled>Start preview</button>
     </div>
   </section>
 
   <section class="card">
-    <h2>Překlady</h2>
-    <div id="jobs"><p class="empty">Zatím žádné překlady.</p></div>
+    <h2>Translations</h2>
+    <div id="jobs"><p class="empty">No translations yet.</p></div>
   </section>
 </main>
 
 <script>
 const $ = (id) => document.getElementById(id);
 let CONFIG = null;
+let BOOKS = [];
+let selectedBook = '';
+let mode = 'preview';
+let previewN = 2;
+let uploading = '';
 const openLogs = new Set();
 
 async function api(path, options = {}) {
@@ -170,15 +250,15 @@ async function api(path, options = {}) {
   return data;
 }
 const post = (path, body) => api(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-const fmtChars = (n) => n >= 1000 ? `${Math.round(n / 1000).toLocaleString('cs-CZ')} tis. znaků` : `${n} znaků`;
+const fmtChars = (n) => n >= 1000 ? `${Math.round(n / 1000).toLocaleString('en-US')}k characters` : `${n} characters`;
 const usd = (n) => n == null ? '?' : `$${Number(n).toFixed(2)}`;
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const initial = (b) => esc(((b.title || b.name || '?').replace(/^[^A-Za-z0-9À-ž]+/, '')[0] || '?').toUpperCase());
 
-function settings() {
-  const preview = document.querySelector('input[name=mode]:checked').value === 'preview';
+function settings(forMode = mode) {
   return {
-    book: $('book').value, language: $('language').value, provider: $('provider').value,
-    quality: $('quality').value, preview_chapters: preview ? Number($('previewN').value || 2) : 0,
+    book: selectedBook, language: $('language').value, provider: $('provider').value,
+    quality: $('quality').value, preview_chapters: forMode === 'preview' ? previewN : 0,
     model: $('model').value, analysis_model: $('analysis_model').value, qa_model: $('qa_model').value,
     concurrency: Number($('concurrency').value), batch_chars: Number($('batch_chars').value),
     skip_editing: $('skip_editing').checked, skip_consistency: $('skip_consistency').checked,
@@ -194,74 +274,137 @@ function applyProviderDefaults() {
 async function loadConfig() {
   CONFIG = await api('/api/config');
   $('keys').innerHTML = ['anthropic', 'openai'].map((p) =>
-    `<span class="pill ${CONFIG.keys[p] ? 'ok' : ''}">${p === 'anthropic' ? 'Anthropic' : 'OpenAI'} klíč ${CONFIG.keys[p] ? '✓' : '—'}</span>`).join('');
+    `<span class="pill ${CONFIG.keys[p] ? 'ok' : ''}" title="${CONFIG.keys[p] ? 'API key found in .env' : 'No API key in .env'}">${p === 'anthropic' ? 'Anthropic' : 'OpenAI'} ${CONFIG.keys[p] ? '✓' : '—'}</span>`).join('');
   $('provider').value = CONFIG.default_provider;
   applyProviderDefaults();
 }
 
-let BOOKS = [];
-async function loadBooks(select) {
+// ---------------------------------------------------------------- book picker
+const UPLOAD_ICON = '<svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>';
+
+function renderPicker() {
+  const b = BOOKS.find((x) => x.name === selectedBook);
+  if (b) {
+    $('picker').innerHTML = `<div class="selected-book" id="dropTarget">
+      <div class="book-icon big">${initial(b)}</div>
+      <div class="book-text">
+        <div class="t">${esc(b.title || b.name)}</div>
+        <div class="a">${esc(b.author || 'Unknown author')}</div>
+        <div class="s">${b.story_chapters} story chapters · ${fmtChars(b.chars)}</div>
+      </div>
+      <button type="button" id="changeBook">Change book</button>
+    </div>`;
+    $('changeBook').addEventListener('click', () => { selectedBook = ''; update(); });
+  } else {
+    const others = BOOKS;
+    $('picker').innerHTML = `<div class="dropzone" id="dropTarget" role="button" tabindex="0" aria-label="Upload an EPUB">
+        ${UPLOAD_ICON}
+        <div class="big-line">${uploading ? `Uploading ${esc(uploading)}…` : 'Drop an EPUB here or <span>choose a file</span>'}</div>
+        <div class="small-line">The book is copied to the <code>books/</code> folder next to the app</div>
+      </div>
+      ${others.length ? `<div class="library"><div class="library-title">Or continue with a book you added before</div>
+        <div class="library-list">${others.map((x) => `<button type="button" class="book-row" data-book="${esc(x.name)}" ${x.error ? 'disabled' : ''}>
+          <div class="book-icon">${initial(x)}</div>
+          <div class="book-text"><div class="t">${esc(x.title || x.name)}</div>
+            <div class="a">${x.error ? 'Cannot be read' : `${esc(x.author || 'Unknown author')} · ${fmtChars(x.chars)}`}</div></div>
+        </button>`).join('')}</div></div>` : ''}`;
+    const zone = $('dropTarget');
+    zone.addEventListener('click', () => $('file').click());
+    zone.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('file').click(); } });
+    $('picker').querySelectorAll('[data-book]').forEach((btn) =>
+      btn.addEventListener('click', () => { selectedBook = btn.dataset.book; update(); }));
+  }
+  // Both states accept a dropped file.
+  const target = $('dropTarget');
+  target.addEventListener('dragover', (e) => { e.preventDefault(); target.classList.add('over'); });
+  target.addEventListener('dragleave', () => target.classList.remove('over'));
+  target.addEventListener('drop', (e) => { e.preventDefault(); target.classList.remove('over'); upload(e.dataTransfer.files[0]); });
+}
+
+async function loadBooks() {
   BOOKS = await api('/api/books');
-  const current = select || $('book').value;
-  $('book').innerHTML = '<option value="">— vyberte nebo nahrajte EPUB —</option>' + BOOKS.map((b) =>
-    `<option value="${esc(b.name)}" ${b.error ? 'disabled' : ''}>${esc(b.title || b.name)}${b.author ? ' — ' + esc(b.author) : ''}${b.error ? ' (nelze načíst)' : ''}</option>`).join('');
-  if (current && BOOKS.some((b) => b.name === current)) $('book').value = current;
-  showBook();
-}
-
-function showBook() {
-  const b = BOOKS.find((x) => x.name === $('book').value);
-  $('bookinfo').textContent = b ? `${b.chapters} částí, ${b.story_chapters} kapitol příběhu, ${fmtChars(b.chars)} · ${b.name}` : '';
-  $('start').disabled = !b;
-  refreshEstimate();
-}
-
-let estimateTimer = null;
-function refreshEstimate() {
-  clearTimeout(estimateTimer);
-  estimateTimer = setTimeout(async () => {
-    const s = settings();
-    if (!s.book) { $('estimate').textContent = 'Vyberte knihu pro odhad ceny.'; return; }
-    try {
-      const e = await post('/api/estimate', s);
-      const what = s.preview_chapters ? `Ukázka (${s.preview_chapters} kap., ${fmtChars(e.chars)})` :
-        (e.already_translated ? `Zbytek knihy (${fmtChars(e.chars)})` : `Celá kniha (${fmtChars(e.chars)})`);
-      let html = `${what}: <strong>${usd(e.low)} – ${usd(e.high)}</strong>`;
-      if (e.analysis_cached) html += '<br><span class="hint">Kniha už je přečtená, bible se znovu nesestavuje.</span>';
-      else if (s.preview_chapters) html += `<br><span class="hint">Z toho čtení celé knihy a bible ~${usd(e.analysis)}; tahle část se při překladu celé knihy už neplatí znovu.</span>`;
-      if (e.unknown_models.length) html += `<br><span class="hint">Neznámá cena modelu ${esc(e.unknown_models.join(', '))}; odhad je neúplný.</span>`;
-      html += '<br><span class="hint">Hrubý odhad; skutečná cena bývá spíš v dolní polovině.</span>';
-      $('estimate').innerHTML = html;
-    } catch (err) { $('estimate').textContent = err.message; }
-  }, 250);
+  if (selectedBook && !BOOKS.some((b) => b.name === selectedBook)) selectedBook = '';
 }
 
 async function upload(file) {
   if (!file) return;
-  $('drop').textContent = `Nahrávám ${file.name}…`;
+  if (!file.name.toLowerCase().endsWith('.epub')) { alert('Please choose an .epub file.'); return; }
+  uploading = file.name; selectedBook = ''; renderPicker();
   try {
     const book = await api(`/api/books?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file });
-    await loadBooks(book.name);
+    await loadBooks();
+    selectedBook = book.name;
   } catch (err) { alert(err.message); }
-  $('drop').innerHTML = 'Přetáhněte EPUB sem<br><small>nebo klikněte</small>';
+  uploading = '';
+  $('file').value = '';
+  update();
 }
 
-const PHASES = { starting: 'Spouštím', parsing: 'Načítám EPUB', analysis: 'Čte celou knihu', translation: 'Překládá',
-  consistency: 'Kontrola konzistence', export: 'Ukládá EPUB', done: 'Hotovo' };
-const STATUS = { running: ['Běží', 'run'], done: ['Hotovo', 'ok'], preview_done: ['Ukázka hotová', 'ok'],
-  error: ['Chyba', 'err'], stopped: ['Zastaveno', 'warn'], new: ['Nový', ''] };
+// ---------------------------------------------------------------- mode + estimate
+function selectMode(m) {
+  mode = m;
+  document.querySelectorAll('.mode-card').forEach((c) => {
+    const on = c.dataset.mode === m;
+    c.setAttribute('aria-checked', on); c.tabIndex = on ? 0 : -1;
+  });
+  updateStart();
+}
+
+function updateStart() {
+  const ready = Boolean(selectedBook) && !uploading;
+  $('start').disabled = !ready;
+  $('start').textContent = mode === 'preview' ? `Start preview (${previewN} ch.)` : 'Translate the whole book';
+  if (!ready) $('startmsg').innerHTML = '<span class="hint">Choose a book to start.</span>';
+  else if ($('startmsg').dataset.kind !== 'result') $('startmsg').innerHTML = '';
+}
+
+function update() {
+  $('startmsg').dataset.kind = '';
+  renderPicker();
+  updateStart();
+  refreshEstimate();
+}
+
+let estimateTimer = null;
+function priceHtml(e, subtitle) {
+  return `${usd(e.low)} – ${usd(e.high)}<small>${subtitle}</small>`;
+}
+function refreshEstimate() {
+  clearTimeout(estimateTimer);
+  if (!selectedBook) {
+    $('price-preview').textContent = '—'; $('price-full').textContent = '—'; $('estimate-note').textContent = '';
+    return;
+  }
+  estimateTimer = setTimeout(async () => {
+    try {
+      const [p, f] = await Promise.all([post('/api/estimate', settings('preview')), post('/api/estimate', settings('full'))]);
+      $('price-preview').innerHTML = priceHtml(p, `${fmtChars(p.chars)}${p.analysis_cached ? ', book already read' : `, incl. ~${usd(p.analysis)} for reading the book`}`);
+      $('price-full').innerHTML = priceHtml(f, f.already_translated ? `remaining ${fmtChars(f.chars)}` : fmtChars(f.chars));
+      let note = 'Rough estimates; the actual cost is usually in the lower half. ';
+      if (!p.analysis_cached) note += 'Reading the book is paid once: after a preview, the whole book costs only the remaining chapters.';
+      if (p.unknown_models.length) note += ` Unknown price for ${p.unknown_models.join(', ')}; the estimate is incomplete.`;
+      $('estimate-note').textContent = note;
+    } catch (err) { $('estimate-note').textContent = err.message; }
+  }, 250);
+}
+
+// ---------------------------------------------------------------- jobs
+const PHASES = { starting: 'Starting', parsing: 'Loading EPUB', analysis: 'Reading the whole book', translation: 'Translating',
+  consistency: 'Consistency audit', export: 'Writing EPUB', done: 'Done' };
+const STATUS = { running: ['Running', 'run'], done: ['Done', 'ok'], preview_done: ['Preview ready', 'ok'],
+  error: ['Error', 'err'], stopped: ['Stopped', 'warn'], new: ['New', ''] };
 
 function phaseLine(j) {
   const p = j.progress || {};
-  if (j.status === 'error') return `Chyba: ${p.error || 'viz log'}`;
-  if (j.status === 'stopped') return 'Zastaveno — pokračováním se naváže od posledního uloženého místa.';
-  if (j.status === 'done') return 'Celá kniha přeložená.';
-  if (j.status === 'preview_done') return 'Ukázka hotová. Přečtěte ji; pokud sedí, přeložte celou knihu.';
+  if (j.status === 'error') return `Error: ${p.error || 'see the log'}`;
+  if (j.status === 'stopped') return 'Stopped. Resume continues from the last saved batch.';
+  if (j.status === 'done') return 'The whole book is translated.';
+  if (j.status === 'preview_done') return 'Preview ready. Read it; if it works, translate the whole book.';
   let line = PHASES[p.phase] || p.phase || '';
-  if (p.phase === 'analysis' && p.analysis_parts) line += ` — ${p.analysis_done || 0} z ${p.analysis_parts} částí`;
+  if (p.phase === 'analysis' && p.analysis_parts) line += ` — ${p.analysis_done || 0} of ${p.analysis_parts} parts`;
   if (p.phase === 'translation' && p.chapters_total) {
     const pct = p.paragraphs_total ? Math.round(100 * (p.paragraphs_done || 0) / p.paragraphs_total) : 0;
-    line += ` — ${p.chapters_done || 0} z ${p.chapters_total} kapitol hotovo, ${pct} % odstavců`;
+    line += ` — ${p.chapters_done || 0} of ${p.chapters_total} chapters done, ${pct}% of paragraphs`;
   }
   return line;
 }
@@ -293,30 +436,33 @@ async function renderJobs() {
   }
   let jobs;
   try { jobs = await api('/api/jobs'); } catch { return; }
-  if (!jobs.length) { $('jobs').innerHTML = '<p class="empty">Zatím žádné překlady.</p>'; return; }
+  if (!jobs.length) { $('jobs').innerHTML = '<p class="empty">No translations yet.</p>'; return; }
   $('jobs').innerHTML = jobs.map((j) => {
     const s = j.settings || {}, p = j.progress || {};
     const [label, cls] = STATUS[j.status] || [j.status, ''];
     const running = j.status === 'running';
     const actions = [];
-    if (j.has_preview) actions.push(`<a href="/api/jobs/${encodeURIComponent(j.id)}/download?kind=preview"><button>Stáhnout ukázku</button></a>`);
-    if (j.has_output) actions.push(`<a href="/api/jobs/${encodeURIComponent(j.id)}/download"><button>Stáhnout překlad</button></a>`);
-    if (running) actions.push(`<button class="danger" data-stop="${esc(j.id)}">Zastavit</button>`);
+    if (j.has_preview) actions.push(`<a href="/api/jobs/${encodeURIComponent(j.id)}/download?kind=preview"><button>Download preview</button></a>`);
+    if (j.has_output) actions.push(`<a href="/api/jobs/${encodeURIComponent(j.id)}/download"><button class="primary">Download translation</button></a>`);
+    if (running) actions.push(`<button class="danger" data-stop="${esc(j.id)}">Stop</button>`);
     else {
-      if (j.status === 'preview_done') actions.push(`<button class="primary" data-run="${esc(j.id)}" data-preview="0">Přeložit celou knihu</button>`);
-      if (j.status === 'preview_done') actions.push(`<button data-run="${esc(j.id)}" data-preview="${s.preview_chapters || 2}">Znovu ukázku</button>`);
-      if (j.status === 'stopped' || j.status === 'error') actions.push(`<button class="primary" data-run="${esc(j.id)}">Pokračovat</button>`);
+      if (j.status === 'preview_done') actions.push(`<button class="primary" data-run="${esc(j.id)}" data-preview="0">Translate the whole book</button>`);
+      if (j.status === 'preview_done') actions.push(`<button data-run="${esc(j.id)}" data-preview="${s.preview_chapters || 2}">Rerun preview</button>`);
+      if (j.status === 'stopped' || j.status === 'error') actions.push(`<button class="primary" data-run="${esc(j.id)}">Resume</button>`);
     }
-    actions.push(`<button data-log="${esc(j.id)}">${openLogs.has(j.id) ? 'Skrýt log' : 'Log'}</button>`);
+    actions.push(`<button class="link" data-log="${esc(j.id)}">${openLogs.has(j.id) ? 'Hide log' : 'Show log'}</button>`);
     return `<div class="job" data-id="${esc(j.id)}">
-      <div class="top">
-        <div><span class="title">${esc(j.title)}</span> <span class="meta">${esc(j.author)} · ${esc(s.language)} · ${esc(s.model)}${s.preview_chapters ? ' · ukázka' : ''}</span></div>
-        <span class="pill ${cls}">${label}</span>
+      <div class="book-icon">${initial({ title: j.title })}</div>
+      <div class="job-main">
+        <div class="top">
+          <div><span class="title">${esc(j.title)}</span> <span class="meta">${esc(j.author)} · ${esc(s.language)} · ${esc(s.model)}${s.preview_chapters ? ' · preview' : ''}</span></div>
+          <span class="pill ${cls}">${label}</span>
+        </div>
+        <div class="bar"><div style="width:${barWidth(j)}%"></div></div>
+        <div class="meta">${esc(phaseLine(j))}${p.cost_usd != null ? ` · ${usd(p.cost_usd)} so far` : ''}${elapsed(p) ? ` · ${elapsed(p)}` : ''}</div>
+        <div class="actions">${actions.join('')}</div>
+        ${openLogs.has(j.id) ? `<pre class="log" id="log-${esc(j.id)}">${esc(logText[j.id] || 'Loading…')}</pre>` : ''}
       </div>
-      <div class="bar"><div style="width:${barWidth(j)}%"></div></div>
-      <div class="meta">${esc(phaseLine(j))}${p.cost_usd != null ? ` · zatím ${usd(p.cost_usd)}` : ''}${elapsed(p) ? ` · ${elapsed(p)}` : ''}</div>
-      <div class="actions">${actions.join('')}</div>
-      ${openLogs.has(j.id) ? `<pre class="log" id="log-${esc(j.id)}">${esc(logText[j.id] || 'Načítám…')}</pre>` : ''}
     </div>`;
   }).join('');
   for (const id of openLogs) {
@@ -328,7 +474,7 @@ async function renderJobs() {
 
 async function loadLog(id) {
   let text;
-  try { text = (await api(`/api/jobs/${encodeURIComponent(id)}/log`)).log || '(prázdný)'; } catch (err) { text = err.message; }
+  try { text = (await api(`/api/jobs/${encodeURIComponent(id)}/log`)).log || '(empty)'; } catch (err) { text = err.message; }
   logText[id] = text;
   const el = document.getElementById(`log-${id}`);
   if (!el || el.textContent === text) return;
@@ -342,7 +488,7 @@ $('jobs').addEventListener('click', async (ev) => {
   if (!btn) return;
   try {
     if (btn.dataset.log) { openLogs.has(btn.dataset.log) ? openLogs.delete(btn.dataset.log) : openLogs.add(btn.dataset.log); }
-    else if (btn.dataset.stop) { if (!confirm('Zastavit překlad? Hotová práce zůstane uložená.')) return; btn.disabled = true; await post(`/api/jobs/${encodeURIComponent(btn.dataset.stop)}/stop`, {}); }
+    else if (btn.dataset.stop) { if (!confirm('Stop the translation? Finished work stays saved.')) return; btn.disabled = true; await post(`/api/jobs/${encodeURIComponent(btn.dataset.stop)}/stop`, {}); }
     else if (btn.dataset.run) {
       const jobs = await api('/api/jobs');
       const job = jobs.find((j) => j.id === btn.dataset.run);
@@ -350,7 +496,7 @@ $('jobs').addEventListener('click', async (ev) => {
       if (btn.dataset.preview !== undefined) s.preview_chapters = Number(btn.dataset.preview);
       if (s.preview_chapters === 0) {
         const e = await post('/api/estimate', s);
-        if (!confirm(`Přeložit zbytek knihy? Odhad ${usd(e.low)} – ${usd(e.high)}.`)) return;
+        if (!confirm(`Translate the rest of the book? Estimate ${usd(e.low)} – ${usd(e.high)}.`)) return;
       }
       btn.disabled = true;
       await post('/api/jobs', s);
@@ -359,30 +505,49 @@ $('jobs').addEventListener('click', async (ev) => {
   renderJobs();
 });
 
+// ---------------------------------------------------------------- wiring
 $('start').addEventListener('click', async () => {
-  $('startmsg').textContent = ''; $('startmsg').className = 'msg';
   $('start').disabled = true;
+  const msg = $('startmsg');
   try {
     await post('/api/jobs', settings());
-    $('startmsg').textContent = 'Spuštěno. Průběh je níže; stránku můžete zavřít.';
+    msg.dataset.kind = 'result'; msg.className = 'msg';
+    msg.textContent = 'Started. Progress is shown below; you can close this page.';
     renderJobs();
-  } catch (err) { $('startmsg').textContent = err.message; $('startmsg').className = 'msg err'; }
-  $('start').disabled = !$('book').value;
+  } catch (err) { msg.dataset.kind = 'result'; msg.className = 'msg err'; msg.textContent = err.message; }
+  updateStart();
 });
 
-$('drop').addEventListener('click', () => $('file').click());
 $('file').addEventListener('change', () => upload($('file').files[0]));
-$('drop').addEventListener('dragover', (e) => { e.preventDefault(); $('drop').classList.add('over'); });
-$('drop').addEventListener('dragleave', () => $('drop').classList.remove('over'));
-$('drop').addEventListener('drop', (e) => { e.preventDefault(); $('drop').classList.remove('over'); upload(e.dataTransfer.files[0]); });
-$('book').addEventListener('change', showBook);
+document.querySelectorAll('.mode-card').forEach((card) => {
+  card.addEventListener('click', (e) => { if (!e.target.closest('.stepper')) selectMode(card.dataset.mode); });
+  card.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectMode(card.dataset.mode); }
+    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.key)) {
+      e.preventDefault();
+      const next = card.dataset.mode === 'preview' ? 'full' : 'preview';
+      selectMode(next); document.querySelector(`.mode-card[data-mode=${next}]`).focus();
+    }
+  });
+});
+document.querySelectorAll('.stepper button').forEach((btn) => btn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  previewN = Math.min(20, Math.max(1, previewN + Number(btn.dataset.step)));
+  $('previewN').textContent = previewN;
+  selectMode('preview');
+  refreshEstimate();
+}));
 $('provider').addEventListener('change', () => { applyProviderDefaults(); refreshEstimate(); });
-for (const id of ['language', 'quality', 'previewN', 'model', 'analysis_model', 'qa_model', 'skip_editing', 'skip_consistency'])
+for (const id of ['language', 'quality', 'model', 'analysis_model', 'qa_model', 'skip_editing', 'skip_consistency'])
   $(id).addEventListener('input', refreshEstimate);
-document.querySelectorAll('input[name=mode]').forEach((r) => r.addEventListener('change', refreshEstimate));
+// Dropping a file anywhere else must not navigate away from the page.
+window.addEventListener('dragover', (e) => e.preventDefault());
+window.addEventListener('drop', (e) => e.preventDefault());
 
 (async () => {
-  try { await loadConfig(); await loadBooks(); } catch (err) { $('estimate').textContent = err.message; }
+  renderPicker();
+  try { await loadConfig(); await loadBooks(); } catch (err) { $('startmsg').textContent = err.message; }
+  update();
   renderJobs();
   setInterval(renderJobs, 3000);
 })();
