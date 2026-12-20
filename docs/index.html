@@ -77,6 +77,17 @@
   pre .c { color: #8f8e88; }
   code { font: 14px ui-monospace, Menlo, monospace; }
   .install { max-width: 720px; margin: 0 auto; }
+  .downloads { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; max-width: 920px; margin: 0 auto; }
+  .dl { display: flex; flex-direction: column; gap: 4px; padding: 20px; border: 1px solid var(--line); border-radius: var(--radius);
+        background: var(--card); text-decoration: none; color: var(--ink); transition: border-color .15s, transform .15s; }
+  .dl:hover { border-color: var(--accent); transform: translateY(-2px); }
+  .dl svg { color: var(--accent); margin-bottom: 6px; }
+  .dl .os { font-weight: 700; font-size: 17px; }
+  .dl .file { color: var(--muted); font-size: 13.5px; }
+  .dl .go { margin-top: 10px; color: var(--accent); font-weight: 650; font-size: 14.5px; }
+  .firstrun { max-width: 920px; margin: 22px auto 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+  .firstrun div { font-size: 14px; color: var(--muted); border-left: 3px solid var(--soft-line); padding: 4px 0 4px 12px; }
+  .firstrun strong { color: var(--ink); }
   .install ol { color: var(--muted); padding-left: 20px; }
   .install ol li { margin: 8px 0; }
 
@@ -105,7 +116,7 @@
   <nav class="top">
     <a class="brand" href="#"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>Book Translator</a>
     <div class="links">
-      <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#cost">Cost</a><a href="#faq">FAQ</a>
+      <a href="#features">Features</a><a href="#how">How it works</a><a href="#download">Download</a><a href="#cost">Cost</a><a href="#faq">FAQ</a>
       <a href="https://github.com/LanceDance/translate_epub">GitHub</a>
     </div>
   </nav>
@@ -114,7 +125,7 @@
     <h1>Translate novels with AI, <em>the way a literary translator would</em></h1>
     <p>A free, open-source app for your computer. It reads the whole book first, keeps names, tone and forms of address consistent, then checks and edits every chapter, and gives you back a finished EPUB.</p>
     <div class="cta">
-      <a class="btn primary" href="#install">Get started</a>
+      <a class="btn primary" href="#download">Download for free</a>
       <a class="btn" href="https://github.com/LanceDance/translate_epub">View on GitHub</a>
     </div>
     <p class="note">Runs locally · Works with Claude (Anthropic) or GPT (OpenAI) · You pay only your AI provider</p>
@@ -166,9 +177,26 @@
     </div>
   </section>
 
+  <section id="download">
+    <h2>Download</h2>
+    <p class="sub">Free, no account and no Python needed. You only need an API key from <a href="https://console.anthropic.com/settings/keys">Anthropic</a> or <a href="https://platform.openai.com/api-keys">OpenAI</a>.</p>
+    <div class="downloads">
+      <a class="dl" href="https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-macos-apple-silicon.dmg"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg><span class="os">macOS</span><span class="file">Apple Silicon (M1 and newer)</span><span class="go">Download ↓</span></a>
+      <a class="dl" href="https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-macos-intel.dmg"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg><span class="os">macOS</span><span class="file">Intel</span><span class="go">Download ↓</span></a>
+      <a class="dl" href="https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-windows-x64.zip"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg><span class="os">Windows</span><span class="file">Windows 10 and 11, 64-bit</span><span class="go">Download ↓</span></a>
+      <a class="dl" href="https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-linux-x86_64.AppImage"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5"/><path d="M4 19h16"/></svg><span class="os">Linux</span><span class="file">x86_64 AppImage</span><span class="go">Download ↓</span></a>
+    </div>
+    <div class="firstrun">
+      <div><strong>macOS:</strong> open the .dmg and drag Book Translator to Applications. The first time, macOS says it cannot verify the developer: open <em>System Settings → Privacy &amp; Security</em> and click <em>Open Anyway</em>.</div>
+      <div><strong>Windows:</strong> unzip and run <code>BookTranslator.exe</code>. If SmartScreen warns you, click <em>More info → Run anyway</em>. Windows support is new; please report problems.</div>
+      <div><strong>Linux:</strong> make the file executable (<code>chmod +x BookTranslator-linux-x86_64.AppImage</code>) and run it.</div>
+    </div>
+    <p class="small">The app opens in your web browser. All releases and release notes: <a href="https://github.com/LanceDance/translate_epub/releases">GitHub Releases</a>.</p>
+  </section>
+
   <section id="install">
-    <h2>Install</h2>
-    <p class="sub">You need Python 3.10 or newer and an API key from Anthropic or OpenAI.</p>
+    <h2>Run from source</h2>
+    <p class="sub">For developers, or if you prefer: Python 3.10 or newer.</p>
     <div class="install">
 <pre><span class="c"># download and install</span>
 git clone https://github.com/LanceDance/translate_epub.git

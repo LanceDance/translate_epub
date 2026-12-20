@@ -30,7 +30,28 @@ Book Translator is a free, open-source app that runs on your computer. You drop 
 
 ## Quick start
 
-You need Python 3.10 or newer and an API key from [Anthropic](https://console.anthropic.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys) with some credit on the account.
+You need an API key from [Anthropic](https://console.anthropic.com/settings/keys) or [OpenAI](https://platform.openai.com/api-keys) with some credit on the account.
+
+### Download the app (no Python needed)
+
+| System | Download |
+|---|---|
+| macOS, Apple Silicon | [BookTranslator-macos-apple-silicon.dmg](https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-macos-apple-silicon.dmg) |
+| macOS, Intel | [BookTranslator-macos-intel.dmg](https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-macos-intel.dmg) |
+| Windows 10/11, 64-bit | [BookTranslator-windows-x64.zip](https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-windows-x64.zip) |
+| Linux, x86_64 | [BookTranslator-linux-x86_64.AppImage](https://github.com/LanceDance/translate_epub/releases/latest/download/BookTranslator-linux-x86_64.AppImage) |
+
+The app is not signed with a paid developer certificate, so the first launch needs one confirmation:
+
+- **macOS:** open the `.dmg` and drag Book Translator to Applications. On the first launch macOS says it cannot verify the developer: open *System Settings → Privacy & Security* and click *Open Anyway*.
+- **Windows:** unzip and run `BookTranslator.exe`. If SmartScreen warns you, click *More info → Run anyway*.
+- **Linux:** run `chmod +x BookTranslator-linux-x86_64.AppImage`, then start the file.
+
+The app opens in your web browser.
+
+### Run from source
+
+Requires Python 3.10 or newer.
 
 ```bash
 git clone https://github.com/LanceDance/translate_epub.git
@@ -39,7 +60,11 @@ pip install -r requirements.txt
 python app.py
 ```
 
-Open <http://127.0.0.1:8000> in your browser, then:
+Open <http://127.0.0.1:8000> in your browser.
+
+### First translation
+
+In the app:
 
 1. Click **Anthropic + key** in the top right and paste your API key.
 2. Drop an EPUB onto the page, or click the upload area to choose a file.
@@ -272,11 +297,20 @@ In the packaged app, books, translations and settings are stored in the user's a
 | Windows | `%APPDATA%\Book Translator` |
 | Linux | `~/.local/share/Book Translator` |
 
-On macOS, build the `.app` and a `.dmg` for the current architecture:
+Releases are built by GitHub Actions (`.github/workflows/desktop.yml`):
+- **Builds:** macOS (Apple Silicon and Intel), Windows and Linux.
+- **Tests:** each packaged binary is run through `packaging/smoke_test.py`.
+- **Publishing:** a version tag publishes all four files to a GitHub release:
 
 ```bash
-packaging/build_macos.sh 0.1.0
-# -> dist/Book Translator.app, dist/BookTranslator-0.1.0-macos-arm64.dmg
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+To build locally on macOS (`.app` and `.dmg` for the current architecture) or Linux (AppImage):
+
+```bash
+packaging/build_macos.sh 0.1.0   # -> dist/Book Translator.app, dist/BookTranslator-macos-apple-silicon.dmg
+packaging/build_linux.sh 0.1.0   # -> dist/BookTranslator-linux-x86_64.AppImage
 ```
 
 The script creates a throwaway virtual environment in `build/`, generates the icons (`packaging/make_icon.py`) and runs `packaging/book_translator.spec`.

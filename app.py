@@ -758,6 +758,22 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch('POST')
 
 
+class AppServer(ThreadingHTTPServer):
+    """HTTP server that never shares its port with another process.
+
+    The standard server sets SO_REUSEADDR, which on Windows lets a second process bind
+    a port that is already in use; there, ask for exclusive use instead.
+    """
+    allow_reuse_address = os.name != 'nt'
+    daemon_threads = True
+
+    def server_bind(self):
+        if os.name == 'nt':
+            import socket
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
+
+
 def running_instance(port: int) -> bool:
     """True if a Book Translator server already answers on this port."""
     try:
@@ -802,15 +818,16 @@ def main():
     # Opening the desktop app twice should just show the running one.
     server = None
     for port in range(args.port, args.port + 20):
+        if running_instance(port):
+            print(f'Book Translator is already running: http://127.0.0.1:{port}')
+            if args.open:
+                webbrowser.open(f'http://127.0.0.1:{port}/')
+            return
         try:
-            server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+            server = AppServer(('127.0.0.1', port), Handler)
             break
         except OSError:
-            if running_instance(port):
-                print(f'Book Translator is already running: http://127.0.0.1:{port}')
-                if args.open:
-                    webbrowser.open(f'http://127.0.0.1:{port}/')
-                return
+            continue  # port taken by another program
     if server is None:
         sys.exit(f'No free port between {args.port} and {args.port + 19}')
     SERVER = server
