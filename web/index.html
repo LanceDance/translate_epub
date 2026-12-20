@@ -195,6 +195,7 @@
   <div class="header-right">
     <nav><a href="/" class="active">Translate</a><a href="/help">How it works</a></nav>
     <div class="keys" id="keys"></div>
+    <button type="button" class="link" id="quit" hidden title="Close Book Translator; running translations continue">Quit</button>
   </div>
 </header>
 <main>
@@ -444,6 +445,7 @@ async function removeKey(ev) {
 
 async function loadConfig() {
   CONFIG = await api('/api/config');
+  $('quit').hidden = !CONFIG.desktop;
   renderKeyBadges();
   $('provider').value = CONFIG.default_provider;
   applyProviderDefaults();
@@ -722,6 +724,16 @@ document.querySelectorAll('.stepper button').forEach((btn) => btn.addEventListen
 }));
 $('provider').addEventListener('change', () => { applyProviderDefaults(); refreshEstimate(); updateStart(); });
 $('keysClose').addEventListener('click', () => $('keysDialog').close());
+$('quit').addEventListener('click', async () => {
+  const running = (await api('/api/jobs').catch(() => [])).some((j) => j.status === 'running');
+  if (!confirm(running ? 'Quit Book Translator? Running translations keep going in the background; open the app again to see them.'
+                       : 'Quit Book Translator?')) return;
+  try { await post('/api/quit', {}); } catch {}
+  document.body.innerHTML = '<main style="max-width:560px;margin:18vh auto;text-align:center;padding:0 20px">'
+    + '<h1 style="font-size:22px">Book Translator is closed</h1>'
+    + '<p class="hint" style="font-size:15px">' + (running ? 'Running translations continue in the background. ' : '')
+    + 'Open the app again to continue. You can close this tab.</p></main>';
+});
 $('keysDialog').addEventListener('click', (e) => { if (e.target === $('keysDialog')) $('keysDialog').close(); });
 $('langList').innerHTML = MORE_LANGS.map((l) => `<option value="${l}">`).join('');
 $('langs').addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (b) setLanguage(b.dataset.lang); });

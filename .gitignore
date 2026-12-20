@@ -2,3 +2,6 @@
 __pycache__/
 *.pyc
 books/
+build/
+dist/
+packaging/icon.iconset/

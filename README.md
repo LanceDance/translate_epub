@@ -256,6 +256,37 @@ In the app, all of these are in `books/`; on the command line, next to the EPUB.
 
 ---
 
+## Building the desktop app
+
+The desktop app is the same code packaged with PyInstaller, with Python and all libraries included, so users do not need Python.
+
+The same binary runs two ways:
+- **Default:** it runs the local server and opens the browser.
+- **With `--translate` as the first argument:** it runs the translator. The server starts translations this way.
+
+In the packaged app, books, translations and settings are stored in the user's application-data folder:
+
+| System | Folder |
+|---|---|
+| macOS | `~/Library/Application Support/Book Translator` |
+| Windows | `%APPDATA%\Book Translator` |
+| Linux | `~/.local/share/Book Translator` |
+
+On macOS, build the `.app` and a `.dmg` for the current architecture:
+
+```bash
+packaging/build_macos.sh 0.1.0
+# -> dist/Book Translator.app, dist/BookTranslator-0.1.0-macos-arm64.dmg
+```
+
+The script creates a throwaway virtual environment in `build/`, generates the icons (`packaging/make_icon.py`) and runs `packaging/book_translator.spec`.
+
+The build is signed ad hoc, not with an Apple Developer ID. A downloaded copy therefore needs to be allowed once: System Settings → Privacy & Security → *Open Anyway*.
+
+The app has no Dock icon. Its window is the browser tab. Opening the app again shows the running instance, and *Quit* in the page stops it; running translations continue in the background.
+
+---
+
 ## Helper scripts
 
 Neither script calls the API.

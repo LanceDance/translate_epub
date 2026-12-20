@@ -5,9 +5,14 @@
     python app.py --port 8080
 
 Uses only the Python standard library (plus the translator's own dependencies).
-EPUBs, checkpoints and translated books are kept in ./books. Each translation runs
-as a separate book_translator.py process, so it keeps going when the browser tab is
-closed, and an interrupted run resumes from its checkpoint.
+EPUBs, checkpoints and translated books are kept in ./books (in the desktop app: in
+the user's application-data folder). Each translation runs as a separate translator
+process, so it keeps going when the browser tab is closed, and an interrupted run
+resumes from its checkpoint.
+
+The same entry point is used by the packaged desktop app (PyInstaller): started with
+--translate as its first argument it runs book_translator instead of the server, so
+the app can start translations without a separate Python installation.
 
 The server listens on 127.0.0.1 only and rejects requests whose Host header is not
 local, so other web pages cannot start paid translations through it.
@@ -16,6 +21,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import urllib.request
+import webbrowser
 import os
 import re
 import signal
@@ -29,14 +36,32 @@ from urllib.parse import parse_qs, urlparse
 
 import book_translator as bt
 
+FROZEN = bool(getattr(sys, 'frozen', False))  # running as the packaged desktop app
 HERE = Path(__file__).resolve().parent
-BOOKS = HERE / 'books'
-INDEX = HERE / 'web' / 'index.html'
-HELP = HERE / 'web' / 'help.html'
+RESOURCES = Path(getattr(sys, '_MEIPASS', HERE))  # read-only files shipped with the app
+
+
+def user_data_dir() -> Path:
+    if sys.platform == 'darwin':
+        base = Path.home() / 'Library' / 'Application Support'
+    elif os.name == 'nt':
+        base = Path(os.environ.get('APPDATA') or Path.home() / 'AppData' / 'Roaming')
+    else:
+        base = Path(os.environ.get('XDG_DATA_HOME') or Path.home() / '.local' / 'share')
+    return base / 'Book Translator'
+
+
+# The desktop app cannot write inside its own bundle, so its data lives in the user's
+# application-data folder; a source checkout keeps using the project folder.
+DATA = user_data_dir() if FROZEN else HERE
+BOOKS = DATA / 'books'
+INDEX = RESOURCES / 'web' / 'index.html'
+HELP = RESOURCES / 'web' / 'help.html'
 MAX_UPLOAD = 300 * 1024 * 1024
 SAFE_NAME = re.compile(r'[^\w.\- ]+', re.UNICODE)
 
-bt.load_dotenv(dotenv_path=HERE / '.env', override=False)
+bt.load_dotenv(dotenv_path=DATA / '.env', override=False)
+SERVER: ThreadingHTTPServer | None = None
 
 # Running translator processes started by this server, by job id.
 PROCESSES: dict[str, subprocess.Popen] = {}
@@ -63,6 +88,7 @@ def config() -> dict:
         'default_provider': os.environ.get('TRANSLATOR_PROVIDER', 'anthropic'),
         'keys': key_status(),
         'keychain': keychain_name(),
+        'desktop': FROZEN,
         'defaults': {p: default_models(p) for p in ('anthropic', 'openai')},
         'models': {'anthropic': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('claude')],
                    'openai': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('gpt')]},
@@ -77,7 +103,7 @@ def config() -> dict:
 # made readable by the current user only. The browser never receives a stored key back.
 
 KEY_NAMES = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
-ENV_FILE = HERE / '.env'
+ENV_FILE = DATA / '.env'
 _key_lock = threading.Lock()
 
 
@@ -508,7 +534,7 @@ def start_job(settings: dict) -> dict:
                                          'title': info['title'], 'author': info['author'],
                                          'created': old.get('created') or time.time()})
 
-    cmd = [sys.executable, '-u', str(HERE / 'book_translator.py'), str(book),
+    cmd = translator_command() + [str(book),
            '--language', language, '--provider', provider,
            '--model', models['model'], '--analysis-model', models['analysis_model'],
            '--qa-model', models['qa_model'], '--quality', quality,
@@ -531,7 +557,7 @@ def start_job(settings: dict) -> dict:
     # The key goes to the translator through its environment, never on the command line
     # (where other users could see it in the process list).
     env = {**os.environ, KEY_NAMES[provider]: api_key}
-    proc = subprocess.Popen(cmd, cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT,
+    proc = subprocess.Popen(cmd, cwd=DATA, env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=not WINDOWS,
                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
     log.close()
@@ -542,6 +568,13 @@ def start_job(settings: dict) -> dict:
     with PROCESS_LOCK:
         PROCESSES[job_id] = proc
     return job_status(workdir)
+
+
+def translator_command() -> list[str]:
+    """How to start the translator: the app binary itself when packaged, else the script."""
+    if FROZEN:
+        return [sys.executable, '--translate']
+    return [sys.executable, '-u', str(HERE / 'book_translator.py')]
 
 
 def stop_job(job_id: str) -> dict:
@@ -663,6 +696,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(save_key(self.json_body()))
             if method == 'POST' and route == ['keys', 'delete']:
                 return self.send_json(delete_key(self.json_body()))
+            if method == 'POST' and route == ['quit']:
+                # Running translations are separate processes and keep going.
+                threading.Thread(target=SERVER.shutdown, daemon=True).start()
+                return self.send_json({'ok': True})
             if method == 'POST' and route == ['estimate']:
                 return self.send_json(estimate(self.json_body()))
             if method == 'GET' and route == ['jobs']:
@@ -705,18 +742,60 @@ class Handler(BaseHTTPRequestHandler):
         self.dispatch('POST')
 
 
+def running_instance(port: int) -> bool:
+    """True if a Book Translator server already answers on this port."""
+    try:
+        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/config', timeout=1.5) as r:
+            return 'default_provider' in json.loads(r.read().decode('utf-8'))
+    except Exception:
+        return False
+
+
+def run_translator(argv: list[str]):
+    """Desktop app only: run book_translator in this process (started by the server)."""
+    try:
+        sys.stdout.reconfigure(line_buffering=True)
+    except Exception:
+        pass
+    sys.argv = [sys.argv[0]] + argv
+    bt.run()
+
+
 def main():
-    global BOOKS
+    global BOOKS, SERVER
+    if sys.argv[1:2] == ['--translate']:
+        return run_translator(sys.argv[2:])
     ap = argparse.ArgumentParser(description='Local web interface for book_translator.py')
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--books', type=Path, default=BOOKS,
-                    help='Folder for EPUBs, checkpoints and translations (default: ./books)')
+                    help='Folder for EPUBs, checkpoints and translations (default: %(default)s)')
+    ap.add_argument('--open', action=argparse.BooleanOptionalAction, default=FROZEN,
+                    help='Open the app in the web browser (default: on in the desktop app)')
     args = ap.parse_args()
+    DATA.mkdir(parents=True, exist_ok=True)
     BOOKS = args.books.resolve()
-    BOOKS.mkdir(exist_ok=True)
-    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
-    print(f'Book translator: http://127.0.0.1:{args.port}  (Ctrl+C to stop the server; '
+    BOOKS.mkdir(parents=True, exist_ok=True)
+
+    # Opening the desktop app twice should just show the running one.
+    server = None
+    for port in range(args.port, args.port + 20):
+        try:
+            server = ThreadingHTTPServer(('127.0.0.1', port), Handler)
+            break
+        except OSError:
+            if running_instance(port):
+                print(f'Book Translator is already running: http://127.0.0.1:{port}')
+                if args.open:
+                    webbrowser.open(f'http://127.0.0.1:{port}/')
+                return
+    if server is None:
+        sys.exit(f'No free port between {args.port} and {args.port + 19}')
+    SERVER = server
+    url = f'http://127.0.0.1:{server.server_address[1]}/'
+    print(f'Book translator: {url}  (Ctrl+C to stop the server; '
           'running translations continue and can be resumed)')
+    if args.open:
+        threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
         server.serve_forever()
     except KeyboardInterrupt:
