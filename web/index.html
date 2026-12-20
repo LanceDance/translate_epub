@@ -171,8 +171,31 @@
   .job .top { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; }
   .job .title { font-weight: 600; }
   .job .meta { color: var(--muted); font-size: 13px; }
-  .bar { height: 6px; background: var(--line); border-radius: 999px; overflow: hidden; margin: 10px 0 6px; }
-  .bar > div { height: 100%; background: var(--accent); width: 0; transition: width .4s; border-radius: 999px; }
+  /* job steps: done (green), current (accent), pending (grey), failed/stopped */
+  .steps { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; margin: 14px 0 8px; list-style: none; padding: 0; }
+  .steps li { position: relative; display: flex; flex-direction: column; align-items: center; text-align: center;
+              gap: 5px; padding: 0 4px; min-width: 0; }
+  .steps li::before { content: ""; position: absolute; top: 12px; right: 50%; width: 100%; height: 2px;
+                      background: var(--line); z-index: 0; }
+  .steps li:first-child::before { display: none; }
+  .steps li.done::before, .steps li.current::before, .steps li.failed::before, .steps li.stopped::before { background: var(--ok); }
+  .steps .dot { position: relative; z-index: 1; width: 26px; height: 26px; border-radius: 50%; display: grid;
+                place-items: center; font-size: 12.5px; font-weight: 700; background: var(--card);
+                border: 2px solid var(--line); color: var(--faint); }
+  .steps li.done .dot { background: var(--ok); border-color: var(--ok); color: #fff; }
+  .steps li.current .dot { border-color: var(--accent); color: var(--accent);
+                           box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .steps li.current.running .dot { animation: ring 1.6s ease-in-out infinite; }
+  @keyframes ring { 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--accent) 6%, transparent); } }
+  .steps li.failed .dot { background: var(--err); border-color: var(--err); color: #fff; }
+  .steps li.stopped .dot { background: var(--card); border-color: var(--warn); color: var(--warn); }
+  .steps .name { font-size: 12.5px; font-weight: 600; color: var(--muted); line-height: 1.3; }
+  .steps li.done .name { color: var(--ok); }
+  .steps li.current .name { color: var(--ink); }
+  .steps li.failed .name { color: var(--err); }
+  .steps li.stopped .name { color: var(--warn); }
+  .steps .detail { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; min-height: 1.3em; }
+  @media (max-width: 560px) { .steps .name { font-size: 11.5px; } .steps .detail { display: none; } }
   .job .actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
   .job .actions a { text-decoration: none; }
   .saved { margin-top: 10px; font-size: 13px; color: var(--muted); display: grid; gap: 4px; }
@@ -589,28 +612,59 @@ function phaseLine(j) {
   if (j.status === 'stopped') return 'Stopped. Resume continues from the last saved batch.';
   if (j.status === 'done') return 'The whole book is translated.';
   if (j.status === 'preview_done') return 'Preview ready. Read it; if it works, translate the whole book.';
-  let line = PHASES[p.phase] || p.phase || '';
-  if (p.phase === 'analysis' && p.analysis_parts) {
-    line = (p.analysis_done || 0) < p.analysis_parts
-      ? `${line} — ${p.analysis_done || 0} of ${p.analysis_parts} parts`
-      : `Building the translation bible — ${p.merge_done || 0} of ${p.merge_total || 1} steps`;
-  }
-  if (p.phase === 'translation' && p.chapters_total) {
-    const pct = p.paragraphs_total ? Math.round(100 * (p.paragraphs_done || 0) / p.paragraphs_total) : 0;
-    line += ` — ${p.chapters_done || 0} of ${p.chapters_total} chapters done, ${pct}% of paragraphs`;
-  }
-  return line;
+  const { current, steps } = jobSteps(j);
+  if (current < 0 || current >= steps.length) return PHASES[p.phase] || p.phase || '';
+  const left = steps.length - current - 1;
+  return `Step ${current + 1} of ${steps.length}: ${steps[current].name}` +
+    (left ? ` · ${left} more step${left > 1 ? 's' : ''} after this` : ' · last step');
 }
 
-function barWidth(j) {
-  const p = j.progress || {};
-  if (j.status === 'done' || j.status === 'preview_done') return 100;
-  if (p.phase === 'analysis' && p.analysis_parts)
-    return 11 * (p.analysis_done || 0) / p.analysis_parts + 4 * (p.merge_done || 0) / (p.merge_total || 1);
-  if (p.phase === 'translation' && p.paragraphs_total) return 15 + 75 * (p.paragraphs_done || 0) / p.paragraphs_total;
-  if (p.phase === 'consistency') return 92;
-  if (p.phase === 'export') return 97;
-  return 2;
+const CHECK = '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5L20 7"/></svg>';
+
+// The steps of a run, each done / current / pending (or failed / stopped where it ended).
+function jobSteps(j) {
+  const p = j.progress || {}, s = j.settings || {};
+  const preview = p.preview ?? s.preview_chapters ?? 0;
+  const steps = [
+    { key: 'read', name: 'Read the book' },
+    { key: 'bible', name: 'Translation bible' },
+    { key: 'translate', name: preview ? `Translate ${preview} ch.` : 'Translate chapters' },
+  ];
+  if (!preview && !s.skip_consistency) steps.push({ key: 'audit', name: 'Consistency audit' });
+  steps.push({ key: 'export', name: preview ? 'Save preview' : 'Save EPUB' });
+
+  let current;
+  if (j.status === 'done' || j.status === 'preview_done') current = steps.length;
+  else if (j.status === 'new') current = -1;
+  else if (p.phase === 'analysis') current = p.analysis_parts && (p.analysis_done || 0) >= p.analysis_parts ? 1 : 0;
+  else if (p.phase === 'translation') current = 2;
+  else if (p.phase === 'consistency') current = steps.findIndex((x) => x.key === 'audit');
+  else if (p.phase === 'export') current = steps.length - 1;
+  else current = 0;  // starting, parsing
+
+  const detail = {
+    read: p.analysis_parts ? `${p.analysis_done || 0} / ${p.analysis_parts} parts` : '',
+    bible: p.merge_total ? `${p.merge_done || 0} / ${p.merge_total} steps` : '',
+    translate: p.chapters_total ? `${p.chapters_done || 0} / ${p.chapters_total} ch.` +
+      (p.paragraphs_total ? ` · ${Math.round(100 * (p.paragraphs_done || 0) / p.paragraphs_total)} %` : '') : '',
+  };
+  const endState = { error: 'failed', stopped: 'stopped' }[j.status];
+  return { current, steps: steps.map((step, i) => ({
+    ...step,
+    state: i < current ? 'done' : i === current ? (endState || 'current') : 'pending',
+    detail: i === current ? (detail[step.key] || '') : '',
+  })) };
+}
+
+function stepsHtml(j) {
+  const { current, steps } = jobSteps(j);
+  const running = j.status === 'running';
+  const items = steps.map((st, i) => `<li class="${st.state}${running ? ' running' : ''}">
+      <span class="dot">${st.state === 'done' ? CHECK : st.state === 'failed' ? '!' : i + 1}</span>
+      <span class="name">${esc(st.name)}</span><span class="detail">${esc(st.detail)}</span></li>`).join('');
+  const label = current >= steps.length ? `All ${steps.length} steps done`
+    : current < 0 ? `${steps.length} steps` : `Step ${current + 1} of ${steps.length}`;
+  return `<ol class="steps" aria-label="${label}">${items}</ol>`;
 }
 
 function elapsed(p) {
@@ -657,7 +711,7 @@ async function renderJobs() {
           <div><span class="title">${esc(j.title)}</span> <span class="meta">${esc(j.author)} · ${esc(langLabel(s.language || ''))} · ${esc(s.model)}${s.preview_chapters ? ' · preview' : ''}</span></div>
           <span class="pill ${cls}">${label}</span>
         </div>
-        <div class="bar"><div style="width:${barWidth(j)}%"></div></div>
+        ${stepsHtml(j)}
         <div class="meta">${esc(phaseLine(j))}${p.cost_usd != null ? ` · ${usd(p.cost_usd)} so far` : ''}${elapsed(p) ? ` · ${elapsed(p)}` : ''}</div>
         <div class="actions">${actions.join('')}</div>
         ${saved ? `<div class="saved">${saved}</div>` : ''}
