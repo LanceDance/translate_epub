@@ -5,3 +5,4 @@ books/
 build/
 dist/
 packaging/icon.iconset/
+.DS_Store

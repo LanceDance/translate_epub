@@ -1,0 +1,121 @@
+name: Desktop app
+
+# Builds the desktop app for macOS (Apple Silicon and Intel), Windows and Linux, runs the
+# packaged binary through packaging/smoke_test.py on each system, and on a version tag
+# (v1.2.3) publishes the files to a GitHub release.
+on:
+  push:
+    tags: ['v*']
+  pull_request:
+    paths:
+      - 'app.py'
+      - 'book_translator.py'
+      - 'web/**'
+      - 'packaging/**'
+      - 'requirements.txt'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-15
+            kind: macos
+            artifact: BookTranslator-macos-apple-silicon.dmg
+          - name: macOS (Intel)
+            os: macos-15-intel
+            kind: macos
+            artifact: BookTranslator-macos-intel.dmg
+          - name: Windows
+            os: windows-latest
+            kind: windows
+            artifact: BookTranslator-windows-x64.zip
+          - name: Linux
+            os: ubuntu-22.04
+            kind: linux
+            artifact: BookTranslator-linux-x86_64.AppImage
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Version
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev"; fi
+          echo "BT_VERSION=$v" >> "$GITHUB_ENV"
+
+      - name: Build (macOS)
+        if: matrix.kind == 'macos'
+        run: packaging/build_macos.sh "$BT_VERSION"
+
+      - name: Smoke test (macOS)
+        if: matrix.kind == 'macos'
+        run: python packaging/smoke_test.py "dist/Book Translator.app/Contents/MacOS/BookTranslator"
+
+      - name: Build (Linux)
+        if: matrix.kind == 'linux'
+        run: packaging/build_linux.sh "$BT_VERSION"
+
+      - name: Smoke test (Linux AppImage)
+        if: matrix.kind == 'linux'
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        run: python packaging/smoke_test.py dist/BookTranslator-linux-x86_64.AppImage
+
+      - name: Build (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -r requirements.txt pyinstaller pillow
+          python packaging/make_icon.py
+          pyinstaller --noconfirm --clean --distpath dist --workpath build/pyinstaller packaging/book_translator.spec
+
+      - name: Smoke test (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: python packaging/smoke_test.py dist/BookTranslator/BookTranslator.exe
+
+      - name: Package (Windows)
+        if: matrix.kind == 'windows'
+        shell: pwsh
+        run: Compress-Archive -Path dist/BookTranslator -DestinationPath dist/${{ matrix.artifact }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  release:
+    name: Publish release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" artifacts/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Book Translator ${GITHUB_REF_NAME#v}" \
+            --generate-notes
