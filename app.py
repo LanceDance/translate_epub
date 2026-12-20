@@ -89,6 +89,7 @@ def config() -> dict:
         'keys': key_status(),
         'keychain': keychain_name(),
         'desktop': FROZEN,
+        'platform': 'mac' if sys.platform == 'darwin' else 'windows' if os.name == 'nt' else 'linux',
         'defaults': {p: default_models(p) for p in ('anthropic', 'openai')},
         'models': {'anthropic': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('claude')],
                    'openai': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('gpt')]},
@@ -520,6 +521,8 @@ def job_status(path: Path) -> dict:
         'progress': prog,
         'has_output': output.name != '' and output.is_file(),
         'has_preview': output.name != '' and preview.is_file(),
+        'output_path': str(output) if output.name and output.is_file() else None,
+        'preview_path': str(preview) if output.name and preview.is_file() else None,
         'updated': prog.get('updated') or job.get('created', 0),
     }
 
@@ -658,6 +661,22 @@ def read_log(job_id: str, lines: int = 200) -> str:
     return '\n'.join(text.splitlines()[-lines:])
 
 
+def reveal_file(job_id: str, kind: str) -> dict:
+    """Show a job's EPUB in the system file manager (Finder, Explorer, or the folder on Linux)."""
+    path = download_path(job_id, kind)
+    if sys.platform == 'darwin':
+        cmd = ['open', '-R', str(path)]
+    elif WINDOWS:
+        cmd = ['explorer', f'/select,{path}']
+    else:
+        cmd = ['xdg-open', str(path.parent)]
+    try:
+        subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as exc:
+        raise ApiError(500, f'Could not open the folder: {exc}')
+    return {'ok': True, 'path': str(path)}
+
+
 def download_path(job_id: str, kind: str) -> Path:
     job = bt.read_json(job_dir(job_id) / 'job.json', {})
     output = Path(job.get('output', ''))
@@ -753,6 +772,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.send_json(stop_job(job_id))
                 if method == 'GET' and action == 'log':
                     return self.send_json({'log': read_log(job_id)})
+                if method == 'POST' and action == 'reveal':
+                    return self.send_json(reveal_file(job_id, self.json_body().get('kind', 'final')))
                 if method == 'GET' and action == 'download':
                     kind = (query.get('kind') or ['final'])[0]
                     path = download_path(job_id, kind)
