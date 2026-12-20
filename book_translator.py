@@ -139,7 +139,9 @@ COST_PHASES=('analysis','summary','translation','qa','repair','editorial','consi
 # keep the model's default effort. None = the model's default (high on Sonnet 5.5,
 # medium on Haiku 5.5). Calls may override the phase effort (the bible synthesis uses
 # medium).
-ANTHROPIC_EFFORT={'analysis':'low','summary':'low'}
+# The editorial read flags and rewrites awkward target-language passages; medium effort
+# is enough there and costs about half of the default.
+ANTHROPIC_EFFORT={'analysis':'low','summary':'low','editorial':'medium'}
 # Room for thinking on top of the expected answer, so thinking does not truncate it.
 THINKING_HEADROOM={'low':3000,'medium':8000,'high':16000,None:16000}
 USAGE_KEYS=('input','output','cached_input','cache_read','cache_write')
@@ -586,7 +588,10 @@ COMBINED=('You are the final literary translator and bilingual editor for a publ
  'Preserve every fact, implication, ambiguity, voice, register, imagery, pacing, dialogue, '
  'deliberate repetition and paragraph boundaries. Correct mistranslations, omissions, additions, '
  'false friends, wrong referents, gender, unnatural literal phrasing and awkward dialogue while '
- 'never inventing information. Follow the book bible and chapter context. '+BIBLE_RULES+' '
+ 'never inventing information. Translate idioms, jargon and set phrases by their meaning in context, '
+ 'not word by word: a clock-face direction ("at four o\'clock", "two o\'clock high") is a direction, '
+ 'not a time of day; tradecraft and military slang (e.g. "a tail") takes the target language\'s '
+ 'established term or a natural equivalent unless the book bible fixes a rendering. Follow the book bible and chapter context. '+BIBLE_RULES+' '
  'Preserve every inline marker of the form ⟦T<number>⟧ exactly, in exactly the same order and count. '
  'Do not translate, delete, duplicate or move markers. '+NO_ECHO+' '
  'Return ONLY JSON {"items":[{"id":"...","text":"..."}]} with exactly one item per source paragraph.')
