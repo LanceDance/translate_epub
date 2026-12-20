@@ -132,6 +132,16 @@ MODEL_PRICING_USD_PER_MILLION = {
     'claude-sonnet-4-6': {'input': 3.00, 'cached_input': 0.30, 'output': 15.00},
 }
 COST_PHASES=('analysis','summary','translation','qa','repair','editorial','consistency')
+
+# Current Claude models think before answering (adaptive thinking is on by default) and the
+# hidden thinking tokens count toward max_tokens and are billed as output. Reading notes,
+# merges and summaries are extraction work that needs little thinking; translation phases
+# keep the model's default effort. None = the model's default (high on Sonnet 5.5,
+# medium on Haiku 5.5). Calls may override the phase effort (the bible synthesis uses
+# medium).
+ANTHROPIC_EFFORT={'analysis':'low','summary':'low'}
+# Room for thinking on top of the expected answer, so thinking does not truncate it.
+THINKING_HEADROOM={'low':3000,'medium':8000,'high':16000,None:16000}
 USAGE_KEYS=('input','output','cached_input','cache_read','cache_write')
 
 
@@ -154,10 +164,11 @@ class API:
     def model_for_phase(self, phase=None):
         return self.models.get(phase or self.phase) or self.models.get('default') or self.model
 
-    def ask(self, system, user, max_output=4000, phase=None):
+    def ask(self, system, user, max_output=4000, phase=None, effort=None):
         phase=phase or self.phase
         model=self.model_for_phase(phase)
         output_limit=max(1000, int(max_output))
+        effort=effort or ANTHROPIC_EFFORT.get(phase)
         incomplete_retries=0
         for attempt in range(self.max_attempts):
             try:
@@ -197,9 +208,10 @@ class API:
                     # Cache the (large, reused-verbatim) system prompt so repeated calls
                     # in the same phase are billed at the much cheaper cache-read rate
                     # instead of full input price every time.
-                    r=self.client.messages.create(model=model,max_tokens=output_limit,
+                    extra={'output_config':{'effort':effort}} if effort else {}
+                    r=self.client.messages.create(model=model,max_tokens=output_limit+THINKING_HEADROOM[effort],
                          system=[{'type':'text','text':system,'cache_control':{'type':'ephemeral'}}],
-                         messages=[{'role':'user','content':user}])
+                         messages=[{'role':'user','content':user}],**extra)
                     inp=r.usage.input_tokens; out_tokens=r.usage.output_tokens
                     cache_read=getattr(r.usage,'cache_read_input_tokens',0) or 0
                     cache_write=getattr(r.usage,'cache_creation_input_tokens',0) or 0
@@ -263,10 +275,10 @@ class API:
         """Estimated USD cost of all phases so far (phases with unknown prices count as 0)."""
         return round(sum(self.phase_cost(p)['cost_usd'] or 0.0 for p in COST_PHASES),4)
 
-    def json(self, system, payload, max_output=4000, attempts=3, phase=None):
+    def json(self, system, payload, max_output=4000, attempts=3, phase=None, effort=None):
         prompt=json.dumps(payload,ensure_ascii=False)
         for i in range(attempts):
-            raw=self.ask(system+'\nReturn ONLY valid JSON, without Markdown fences.',prompt,max_output,phase=phase)
+            raw=self.ask(system+'\nReturn ONLY valid JSON, without Markdown fences.',prompt,max_output,phase=phase,effort=effort)
             cleaned=re.sub(r'^```(?:json)?\s*|\s*```$','',raw.strip(),flags=re.I)
             try: return json.loads(cleaned)
             except json.JSONDecodeError:
@@ -495,7 +507,7 @@ def analyze_book(api,paras,meta,state,language,concurrency=1,save=None):
             groups,concurrency)
 
     bible=api.json(SYNTHESIS,{'book':meta,'target_language':language,'notes':reductions},
-                   12000,2,'analysis') if reductions else {}
+                   12000,2,'analysis',effort='medium') if reductions else {}
     progress(merge_done=total_merges+1,cost_usd=api.total_cost())
     bible={k:(bible.get(k) if isinstance(bible.get(k),list) else []) for k in BIBLE_KEYS}
 
