@@ -585,8 +585,9 @@ def start_job(settings: dict) -> dict:
     if clean['skip_consistency']:
         cmd.append('--skip-consistency')
 
-    log = open(workdir / 'run.log', 'a', encoding='utf-8')
-    log.write(f'\n===== {time.strftime("%Y-%m-%d %H:%M:%S")} '
+    rotate_logs(workdir)
+    log = open(workdir / 'run.log', 'w', encoding='utf-8')
+    log.write(f'===== {time.strftime("%Y-%m-%d %H:%M:%S")} '
               f'{"preview " + str(preview) + " chapter(s)" if preview else "full book"} =====\n')
     log.flush()
     # The translator replaces progress.json once it starts; remove the stale one so a
@@ -606,6 +607,22 @@ def start_job(settings: dict) -> dict:
     with PROCESS_LOCK:
         PROCESSES[job_id] = proc
     return job_status(workdir)
+
+
+KEPT_LOGS = 3
+
+
+def rotate_logs(workdir: Path):
+    """Start each run with an empty run.log; keep the last runs as run.1.log ... run.3.log."""
+    current = workdir / 'run.log'
+    if not current.exists():
+        return
+    (workdir / f'run.{KEPT_LOGS}.log').unlink(missing_ok=True)
+    for i in range(KEPT_LOGS - 1, 0, -1):
+        older = workdir / f'run.{i}.log'
+        if older.exists():
+            os.replace(older, workdir / f'run.{i + 1}.log')
+    os.replace(current, workdir / 'run.1.log')
 
 
 def translator_command() -> list[str]:
