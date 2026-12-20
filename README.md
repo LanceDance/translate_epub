@@ -70,7 +70,26 @@ Never commit `.env`.
 
 ---
 
-## Usage
+## Web interface (recommended)
+
+```bash
+python app.py
+```
+
+Then open <http://127.0.0.1:8000>. The interface is in Czech and needs nothing beyond the packages above.
+
+- **Choose a book:** drag an EPUB onto the page, or put it in the `books/` folder.
+- **Cost estimate before you start:** shown for the preview or the whole book, based on the book's length and the selected models. After a preview, it covers only the remaining chapters.
+- **Run a preview or the whole book:** "Přeložit celou knihu" continues after a preview without retranslating finished chapters.
+- **Track progress and cost:** live progress per phase (reading the book, translating chapters, consistency audit, export), the running cost and the log.
+- **Stop and resume:** "Pokračovat" resumes from the last saved batch.
+- **Download** the preview or the finished translation.
+
+Every translation runs as a separate `book_translator.py` process. You can close the browser tab, or stop the server with Ctrl+C, and the translation keeps running; after a restart of `app.py` its progress is shown again. Uploaded books, checkpoints (`books/<book>_<language>_work/`, including `run.log`) and translated EPUBs are all stored in `books/`. Use `--port` to change the port and `--books` to use another folder.
+
+The server listens only on `127.0.0.1` and rejects requests from other web pages, so a website you visit cannot start a paid translation. API keys stay in `.env` and are never sent to the browser.
+
+## Command line
 
 ```bash
 python book_translator.py <book.epub> [options]
@@ -139,6 +158,8 @@ The checkpoint is tied to the EPUB, language and models. If you change a model f
 | `<workdir>/checkpoint.json` | All translations, summaries, bible and token usage (resume support) |
 | `<workdir>/book_bible.json` | Translation bible (style, characters, glossary, conventions) |
 | `<workdir>/qa_report.json` | QA, editorial and consistency issues, unresolved items, cost summary |
+| `<workdir>/progress.json` | Current phase, progress and running cost (read by the web interface) |
+| `<workdir>/job.json`, `<workdir>/run.log` | Web interface only: the run's settings and its log |
 
 At the end of the run the log prints the cost per phase, including how many input tokens were served from the prompt cache (`in=… (cached …)`). If `cached` stays at 0, prompt caching is not working.
 
