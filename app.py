@@ -438,9 +438,19 @@ WINDOWS = os.name == 'nt'
 
 def pid_alive(pid) -> bool:
     if WINDOWS:
-        # os.kill(pid, 0) would send Ctrl+C on Windows. A run started by an earlier
-        # server process is only tracked on macOS/Linux.
-        return False
+        # os.kill(pid, 0) would send Ctrl+C on Windows; ask the kernel instead.
+        try:
+            import ctypes
+            kernel32 = ctypes.windll.kernel32
+            handle = kernel32.OpenProcess(0x1000, False, int(pid))  # PROCESS_QUERY_LIMITED_INFORMATION
+            if not handle:
+                return False
+            code = ctypes.c_ulong()
+            ok = kernel32.GetExitCodeProcess(handle, ctypes.byref(code))
+            kernel32.CloseHandle(handle)
+            return bool(ok) and code.value == 259  # STILL_ACTIVE
+        except Exception:
+            return False
     try:
         os.kill(int(pid), 0)
         return True
@@ -556,7 +566,7 @@ def start_job(settings: dict) -> dict:
     (workdir / 'progress.json').unlink(missing_ok=True)
     # The key goes to the translator through its environment, never on the command line
     # (where other users could see it in the process list).
-    env = {**os.environ, KEY_NAMES[provider]: api_key}
+    env = {**os.environ, KEY_NAMES[provider]: api_key, 'BT_LOG_FILE': str(workdir / 'run.log')}
     proc = subprocess.Popen(cmd, cwd=DATA, env=env, stdout=log, stderr=subprocess.STDOUT,
                             stdin=subprocess.DEVNULL, start_new_session=not WINDOWS,
                             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
@@ -592,6 +602,11 @@ def stop_job(job_id: str) -> dict:
                 proc.wait(timeout=10)
             except subprocess.TimeoutExpired:
                 proc.kill()
+        else:
+            try:
+                os.kill(int(pid), signal.SIGTERM)  # TerminateProcess on Windows
+            except OSError:
+                pass
     else:
         try:
             os.killpg(int(pid), signal.SIGTERM)
@@ -698,7 +713,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(delete_key(self.json_body()))
             if method == 'POST' and route == ['quit']:
                 # Running translations are separate processes and keep going.
-                threading.Thread(target=SERVER.shutdown, daemon=True).start()
+                # Shut down shortly after, so this response is delivered first.
+                threading.Timer(0.5, SERVER.shutdown).start()
                 return self.send_json({'ok': True})
             if method == 'POST' and route == ['estimate']:
                 return self.send_json(estimate(self.json_body()))
@@ -753,6 +769,13 @@ def running_instance(port: int) -> bool:
 
 def run_translator(argv: list[str]):
     """Desktop app only: run book_translator in this process (started by the server)."""
+    # A windowed Windows/macOS build may have no usable stdout/stderr; then write the
+    # log to the file the server reads (the server passes its path).
+    log_file = os.environ.get('BT_LOG_FILE')
+    if log_file and (sys.stdout is None or sys.stderr is None):
+        stream = open(log_file, 'a', encoding='utf-8', buffering=1)
+        sys.stdout = sys.stdout or stream
+        sys.stderr = sys.stderr or stream
     try:
         sys.stdout.reconfigure(line_buffering=True)
     except Exception:

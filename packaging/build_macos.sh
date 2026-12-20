@@ -18,11 +18,18 @@ BT_VERSION="$VERSION" "$VENV/bin/pyinstaller" --noconfirm --clean \
 # Ad-hoc signature so macOS accepts the bundle structure (not a Developer ID signature).
 codesign --force --deep --sign - "dist/Book Translator.app"
 
-DMG="dist/BookTranslator-${VERSION}-macos-${ARCH}.dmg"
+# Stable file names, so the download links can point at the latest release.
+case "$ARCH" in arm64) LABEL=apple-silicon ;; x86_64) LABEL=intel ;; *) LABEL="$ARCH" ;; esac
+DMG="dist/BookTranslator-macos-${LABEL}.dmg"
 STAGE="build/dmg"
 rm -rf "$STAGE" "$DMG"
 mkdir -p "$STAGE"
 cp -R "dist/Book Translator.app" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
-hdiutil create -quiet -volname "Book Translator" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
+# hdiutil occasionally fails with "Resource busy" on CI; retry a few times.
+for attempt in 1 2 3 4 5; do
+    hdiutil create -quiet -volname "Book Translator" -srcfolder "$STAGE" -ov -format UDZO "$DMG" && break
+    [ "$attempt" = 5 ] && exit 1
+    sleep 5
+done
 echo "Built: dist/Book Translator.app and $DMG"
