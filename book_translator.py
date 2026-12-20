@@ -634,18 +634,24 @@ _WORD=re.compile(r"\w+",re.UNICODE)
 def _looks_like_source_echo(source_text, translated_text):
     """Heuristic: catches 'translation + original source' concatenation, which
     LLMs occasionally produce on short/ambiguous lines despite instructions not to.
-    Two independent signals; either is enough. Deliberately conservative (requires
-    a run of 3+ identical words, or a >2x length blow-up) to avoid false positives
-    on legitimately kept proper nouns or normal translation expansion.
+
+    An echo means the target contains (almost) the whole source verbatim AND a
+    translation next to it. Text that legitimately stays in the source language
+    (book titles such as "author of Agent in the Shadows", names, a web address,
+    a line kept whole) is not an echo, because nothing else is added to it.
+    A large length blow-up is a second, independent signal.
     """
     translated_text=re.sub(r'⟦T\d+⟧','',translated_text or '')
     src_words=_WORD.findall(source_text.lower())
     tgt_words=_WORD.findall(translated_text.lower())
     if not src_words: return False
-    match=difflib.SequenceMatcher(None,src_words,tgt_words).find_longest_match(0,len(src_words),0,len(tgt_words))
-    run_flag=match.size>=3 and match.size/len(src_words)>=0.5
-    length_flag=len(source_text)>3 and len(translated_text)/max(1,len(source_text))>2.0
-    return run_flag or length_flag
+    matcher=difflib.SequenceMatcher(None,src_words,tgt_words,autojunk=False)
+    copied=sum(block.size for block in matcher.get_matching_blocks())
+    covered=copied/len(src_words)
+    added=len(tgt_words)-copied
+    echo_flag=len(src_words)>=2 and covered>=0.8 and added>=max(2,0.5*len(src_words))
+    length_flag=len(source_text)>=12 and len(translated_text)/len(source_text)>2.5
+    return echo_flag or length_flag
 
 
 def require_items(data, source, preserve_markers=True):
@@ -907,10 +913,23 @@ NONSTORY_WORDS=('dedication','epigraph','note','acknowledg','about','also-by','p
                 'preface','glossary','index','ded','ack','ata')
 
 
+NONSTORY_HEADINGS=('praise','acclaim','advance praise','what people','reviews','also by','by the same author',
+                   'about the author','about the book','acknowledg','dedication','epigraph','contents',
+                   'copyright','author\'s note','author’s note','a note on','foreword','preface','glossary',
+                   'cast of characters','dramatis personae','map','further reading','bibliography','index')
+
+
 def is_story_chapter(chapter,ps):
-    """Heuristic for --preview-chapters: a real story chapter, not front/back matter."""
+    """Heuristic for --preview-chapters: a real story chapter, not front/back matter.
+
+    Looks at the file name and at the chapter's first heading or line, because
+    front matter is often in plainly numbered files (ch001 = "Praise for ...").
+    """
     stem=re.sub(r'^\d+[_ -]*','',chapter.split(':',1)[-1].casefold().replace('_','-'))
     if any(stem==w or stem.startswith(w) for w in NONSTORY_WORDS) or 'note' in stem:
+        return False
+    first=next((p.text for p in ps if p.tag.startswith('h')),ps[0].text if ps else '').casefold().strip()
+    if any(first.startswith(w) for w in NONSTORY_HEADINGS):
         return False
     return sum(len(p.text) for p in ps if not is_nonliterary(p))>=2000
 
