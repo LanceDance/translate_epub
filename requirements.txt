@@ -1,0 +1,4 @@
+anthropic
+openai
+python-dotenv
+keyring

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book Translator: translate EPUB novels with AI</title>
+<meta name="description" content="Free, open-source app that translates EPUB novels with Claude or GPT the way a literary translator works: it reads the whole book first, keeps names and tone consistent, then checks and edits every chapter.">
+<style>
+  :root {
+    --bg: #f5f4f0; --card: #fff; --ink: #1c1c1a; --muted: #6b6a65; --line: #e3e1da;
+    --accent: #2d5f8b; --accent-ink: #fff; --soft: #edf3f9; --soft-line: #b9cfe4; --ok: #2f7d4f; --warn: #a3620a;
+    --radius: 14px; --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 30px rgba(0,0,0,.07);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151514; --card: #1e1e1d; --ink: #ecebe6; --muted: #a3a29c; --line: #32312e;
+            --accent: #74a8d8; --accent-ink: #0f1e2c; --soft: #1d2a37; --soft-line: #3b5670; --ok: #6cc08f; --warn: #e0a54a;
+            --shadow: 0 8px 30px rgba(0,0,0,.35); }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  nav.top { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 22px 0; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 18px; color: var(--ink); text-decoration: none; }
+  .brand svg { color: var(--accent); }
+  nav.top .links { display: flex; gap: 18px; align-items: center; flex-wrap: wrap; font-size: 14.5px; }
+  nav.top .links a { color: var(--muted); text-decoration: none; }
+  nav.top .links a:hover { color: var(--ink); }
+
+  .hero { text-align: center; padding: 46px 0 30px; }
+  .hero h1 { font-size: clamp(32px, 5vw, 50px); line-height: 1.1; letter-spacing: -0.03em; margin: 0 auto 18px; max-width: 820px; }
+  .hero h1 em { font-style: normal; color: var(--accent); }
+  .hero p { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0 auto 28px; }
+  .cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+  .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 650;
+         text-decoration: none; font-size: 15.5px; border: 1px solid var(--line); color: var(--ink); background: var(--card); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  .btn:hover { filter: brightness(1.05); }
+  .coffee { background: #ffdd00; color: #1c1c1a !important; border-color: #e6c700; }
+  .note { font-size: 13.5px; color: var(--muted); margin-top: 14px; }
+
+  .shot { margin: 40px auto 0; max-width: 980px; }
+  .shot img { width: 100%; height: auto; display: block; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); }
+
+  section { padding: 64px 0 0; }
+  section h2 { font-size: 30px; letter-spacing: -0.02em; margin: 0 0 10px; text-align: center; }
+  section .sub { text-align: center; color: var(--muted); max-width: 640px; margin: 0 auto 32px; font-size: 17px; }
+
+  .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
+  .feature { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 22px; }
+  .feature .icon { width: 38px; height: 38px; border-radius: 10px; background: var(--soft); color: var(--accent);
+                   display: grid; place-items: center; margin-bottom: 12px; }
+  .feature h3 { margin: 0 0 6px; font-size: 17px; }
+  .feature p { margin: 0; color: var(--muted); font-size: 15px; }
+
+  .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0; counter-reset: s;
+           background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+  .steps div { padding: 22px; border-right: 1px solid var(--line); counter-increment: s; }
+  .steps div:last-child { border-right: 0; }
+  .steps div::before { content: counter(s); display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%;
+                       background: var(--accent); color: var(--accent-ink); font-weight: 700; font-size: 14px; margin-bottom: 10px; }
+  .steps h3 { margin: 0 0 4px; font-size: 16px; }
+  .steps p { margin: 0; color: var(--muted); font-size: 14.5px; }
+  @media (max-width: 860px) { .steps div { border-right: 0; border-bottom: 1px solid var(--line); } .steps div:last-child { border-bottom: 0; } }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: center; }
+  @media (max-width: 860px) { .two { grid-template-columns: 1fr; } }
+  .two img { width: 100%; height: auto; border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); }
+  .two h3 { font-size: 22px; margin: 0 0 10px; letter-spacing: -0.01em; }
+  .two p { color: var(--muted); }
+  .two ul { color: var(--muted); padding-left: 20px; }
+
+  pre { background: #1c1c1a; color: #ecebe6; border-radius: 12px; padding: 18px 20px; overflow-x: auto;
+        font: 14px/1.7 ui-monospace, Menlo, monospace; margin: 0; }
+  pre .c { color: #8f8e88; }
+  code { font: 14px ui-monospace, Menlo, monospace; }
+  .install { max-width: 720px; margin: 0 auto; }
+  .install ol { color: var(--muted); padding-left: 20px; }
+  .install ol li { margin: 8px 0; }
+
+  table { width: 100%; max-width: 720px; margin: 0 auto; border-collapse: collapse; background: var(--card);
+          border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; font-size: 15px; }
+  th, td { padding: 12px 16px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--muted); font-size: 13.5px; font-weight: 600; }
+  tr:last-child td { border-bottom: 0; }
+  .small { text-align: center; color: var(--muted); font-size: 14px; max-width: 720px; margin: 14px auto 0; }
+
+  .faq { max-width: 760px; margin: 0 auto; }
+  .faq details { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 18px; margin-bottom: 10px; }
+  .faq summary { cursor: pointer; font-weight: 600; }
+  .faq p { color: var(--muted); margin: 10px 0 0; }
+
+  .support { margin: 72px auto 0; max-width: 760px; text-align: center; background: var(--card); border: 1px solid var(--line);
+             border-radius: var(--radius); padding: 36px 28px; }
+  .support h2 { margin-bottom: 8px; }
+  .support p { color: var(--muted); margin: 0 auto 22px; max-width: 560px; }
+  footer { text-align: center; color: var(--muted); font-size: 13.5px; padding: 40px 0 48px; }
+  footer a { color: var(--muted); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="top">
+    <a class="brand" href="#"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/><path d="M9 7h7M9 11h5"/></svg>Book Translator</a>
+    <div class="links">
+      <a href="#features">Features</a><a href="#how">How it works</a><a href="#install">Install</a><a href="#cost">Cost</a><a href="#faq">FAQ</a>
+      <a href="https://github.com/LanceDance/translate_epub">GitHub</a>
+    </div>
+  </nav>
+
+  <header class="hero">
+    <h1>Translate novels with AI, <em>the way a literary translator would</em></h1>
+    <p>A free, open-source app for your computer. It reads the whole book first, keeps names, tone and forms of address consistent, then checks and edits every chapter, and gives you back a finished EPUB.</p>
+    <div class="cta">
+      <a class="btn primary" href="#install">Get started</a>
+      <a class="btn" href="https://github.com/LanceDance/translate_epub">View on GitHub</a>
+    </div>
+    <p class="note">Runs locally · Works with Claude (Anthropic) or GPT (OpenAI) · You pay only your AI provider</p>
+    <div class="shot">
+      <picture>
+        <source srcset="screenshots/app-dark.png" media="(prefers-color-scheme: dark)">
+        <img src="screenshots/app-light.png" alt="The Book Translator app: a selected book, the choice between a preview and the whole book with cost estimates, and a list of running and finished translations" width="1100" height="1720">
+      </picture>
+    </div>
+  </header>
+
+  <section id="features">
+    <h2>More than machine translation</h2>
+    <p class="sub">Pasting chapters into a chatbot loses names, tone and continuity. Book Translator plans the whole book first.</p>
+    <div class="features">
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h6a4 4 0 0 1 4 4v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-6a4 4 0 0 0-4 4v13a3 3 0 0 1 3-3h7z"/></svg></div>
+        <h3>Reads the whole book first</h3><p>Late reveals, genders and relationships are known before the first sentence is translated.</p></div>
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></div>
+        <h3>A translation bible</h3><p>Binding decisions on characters, formal or informal address, name forms, speech styles, glossary and wordplay, followed in every chapter.</p></div>
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></div>
+        <h3>Checked and edited</h3><p>Every batch is checked against the original, and every chapter gets an editorial read in the target language to remove phrases that sound translated.</p></div>
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h5"/></svg></div>
+        <h3>Your EPUB, intact</h3><p>Chapters, italics, links and the table of contents are kept. The result opens in any e-reader.</p></div>
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/></svg></div>
+        <h3>Preview before you pay</h3><p>Translate the first chapters for a few dollars, read them, then translate the rest. A cost estimate is shown before every run.</p></div>
+      <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
+        <h3>Private by design</h3><p>Runs on your computer. Your API key is stored encrypted in the system keychain, and your books go only to the AI provider you choose.</p></div>
+    </div>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <p class="sub">The same steps a publisher's translator and editor would take, done by AI models chosen for each step.</p>
+    <div class="steps">
+      <div><h3>Read</h3><p>The whole book is read in parts and the reading notes are merged.</p></div>
+      <div><h3>Decide</h3><p>A translation bible fixes names, address, speech and terms for the whole book.</p></div>
+      <div><h3>Translate</h3><p>Chapters are translated in batches with context from the surrounding text.</p></div>
+      <div><h3>Check &amp; edit</h3><p>Quality checks, targeted repairs, an editorial read and a final consistency audit.</p></div>
+    </div>
+    <div class="two" style="margin-top: 40px;">
+      <div>
+        <h3>Your key, your account</h3>
+        <p>Book Translator has no servers and no subscription. You add your own Anthropic or OpenAI API key once; it is verified with the provider and stored encrypted in your system keychain.</p>
+        <ul><li>You see the estimated cost before starting and the actual cost while it runs.</li>
+          <li>Stop at any time and resume later without paying twice.</li>
+          <li>Close the browser: the translation keeps running.</li></ul>
+      </div>
+      <img src="screenshots/api-keys.png" alt="The API keys dialog: a saved Anthropic key shown only by its last characters, a field to add an OpenAI key, and a note that keys are stored encrypted in the macOS Keychain" loading="lazy" width="560" height="500">
+    </div>
+  </section>
+
+  <section id="install">
+    <h2>Install</h2>
+    <p class="sub">You need Python 3.10 or newer and an API key from Anthropic or OpenAI.</p>
+    <div class="install">
+<pre><span class="c"># download and install</span>
+git clone https://github.com/LanceDance/translate_epub.git
+cd translate_epub
+pip install -r requirements.txt
+
+<span class="c"># start the app, then open http://127.0.0.1:8000</span>
+python app.py</pre>
+      <ol>
+        <li>Click <strong>Anthropic + key</strong> in the top right and paste your key from <a href="https://console.anthropic.com/settings/keys">console.anthropic.com</a> (or use an <a href="https://platform.openai.com/api-keys">OpenAI key</a>).</li>
+        <li>Drop an EPUB onto the page, choose the target language and start a <strong>preview</strong>.</li>
+        <li>Read the preview. If you like it, press <strong>Translate the whole book</strong>.</li>
+      </ol>
+      <p class="small" style="text-align:left;margin-left:0">Prefer the terminal? <code>python book_translator.py book.epub --language czech</code> does the same. See the <a href="https://github.com/LanceDance/translate_epub#readme">README</a> for all options.</p>
+    </div>
+  </section>
+
+  <section id="cost">
+    <h2>What it costs</h2>
+    <p class="sub">The app is free. You pay your AI provider for the text it processes; the app shows an estimate for your book before you start.</p>
+    <table>
+      <tr><th>Book length</th><th>Preview (2 chapters)</th><th>Whole book</th></tr>
+      <tr><td>~350-page novel</td><td>~$2.5–3</td><td>~$10–13</td></tr>
+      <tr><td>~450-page novel</td><td>~$2.5–3.5</td><td>~$13–16</td></tr>
+    </table>
+    <p class="small">With Claude Sonnet 5.5 and Haiku 5.5 at December 2026 list prices, balanced quality. The preview includes reading the whole book, which is not paid again for the full translation.</p>
+  </section>
+
+  <section id="faq">
+    <h2>Questions</h2>
+    <div class="faq">
+      <details><summary>Which languages does it support?</summary>
+        <p>Any language the AI model writes well. It is tuned for translating English fiction; the bible handles language-specific decisions such as formal and informal address (for example Czech <em>vykání</em> and <em>tykání</em>) or feminine surname forms.</p></details>
+      <details><summary>Is the result ready to publish?</summary>
+        <p>It is a strong, checked and edited draft. No automatic step replaces a human reader: read at least the preview carefully, and have the book read before publishing it.</p></details>
+      <details><summary>Which books may I translate?</summary>
+        <p>Only books you have the right to process: your own texts, public-domain works, or books whose rights holder has given permission. Do not distribute translations of copyrighted books.</p></details>
+      <details><summary>Does it work on Windows and Linux?</summary>
+        <p>It is developed and tested on macOS and should work the same on Linux (keys go to the Secret Service keyring when available). Windows is not tested yet; reports are welcome.</p></details>
+      <details><summary>Do you see my books or my key?</summary>
+        <p>No. Everything runs on your computer. The book text goes directly from your computer to the AI provider you selected.</p></details>
+    </div>
+  </section>
+
+  <div class="support" id="support">
+    <h2>Enjoying Book Translator?</h2>
+    <p>It is free and open source, built in spare time. If it saved you time or money, a coffee helps keep it going.</p>
+    <a class="btn coffee" href="https://buymeacoffee.com/lancemakedance"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg>Buy me a coffee</a>
+  </div>
+
+  <footer>
+    MIT licensed · <a href="https://github.com/LanceDance/translate_epub">GitHub</a> · <a href="https://github.com/LanceDance/translate_epub/issues">Report a problem</a><br>
+    Not affiliated with Anthropic or OpenAI.
+  </footer>
+</div>
+</body>
+</html>

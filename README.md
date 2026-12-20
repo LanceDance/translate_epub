@@ -40,14 +40,27 @@ Inline formatting is preserved via synthetic markers `⟦T0⟧ ⟦T1⟧ …`; th
 
 ## Installation
 
+Requires Python 3.10 or newer.
+
 ```bash
-pip install anthropic python-dotenv   # for Claude
-pip install openai python-dotenv      # for OpenAI
+git clone https://github.com/LanceDance/translate_epub.git
+cd translate_epub
+pip install -r requirements.txt
+python app.py        # then open http://127.0.0.1:8000
 ```
+
+`keyring` is optional: with it, API keys added in the web interface are stored encrypted in the system keychain (macOS Keychain, Windows Credential Manager, Linux Secret Service); without it they are stored in `.env`. You need only the provider package you use (`anthropic` or `openai`).
+
+## API keys
+
+The translator uses your own API key; the provider bills your account. Create a key at [console.anthropic.com](https://console.anthropic.com/settings/keys) (Claude) or [platform.openai.com](https://platform.openai.com/api-keys) (OpenAI).
+
+- **Web interface:** click the provider badge in the top right and paste the key. It is verified with the provider (a free request), then stored in the system keychain, or in `.env` readable only by your user account if `keyring` is not installed. The full key is never sent back to the browser.
+- **Command line:** put the key in `.env` (below), pass `--api-key`, or add it once in the web interface; `book_translator.py` also reads keys from the keychain.
 
 ## Configuration (`.env`)
 
-Put a `.env` file next to `book_translator.py` (or in the current directory). Command-line options always override it.
+Optional. Put a `.env` file next to `book_translator.py` (or in the current directory). Command-line options always override it.
 
 ```ini
 # Anthropic (recommended)
@@ -76,18 +89,18 @@ Never commit `.env`.
 python app.py
 ```
 
-Then open <http://127.0.0.1:8000>. The interface is in Czech and needs nothing beyond the packages above.
+Then open <http://127.0.0.1:8000>. It needs nothing beyond the packages above; add your API key with the badge in the top right. The *How it works* page (<http://127.0.0.1:8000/help>) explains the workflow, settings, costs and files for non-technical users.
 
 - **Choose a book:** drag an EPUB onto the page, or put it in the `books/` folder.
 - **Cost estimate before you start:** shown for the preview or the whole book, based on the book's length and the selected models. After a preview, it covers only the remaining chapters.
-- **Run a preview or the whole book:** "Přeložit celou knihu" continues after a preview without retranslating finished chapters.
+- **Run a preview or the whole book:** "Translate the whole book" continues after a preview without retranslating finished chapters.
 - **Track progress and cost:** live progress per phase (reading the book, translating chapters, consistency audit, export), the running cost and the log.
-- **Stop and resume:** "Pokračovat" resumes from the last saved batch.
+- **Stop and resume:** "Resume" continues from the last saved batch.
 - **Download** the preview or the finished translation.
 
 Every translation runs as a separate `book_translator.py` process. You can close the browser tab, or stop the server with Ctrl+C, and the translation keeps running; after a restart of `app.py` its progress is shown again. Uploaded books, checkpoints (`books/<book>_<language>_work/`, including `run.log`) and translated EPUBs are all stored in `books/`. Use `--port` to change the port and `--books` to use another folder.
 
-The server listens only on `127.0.0.1` and rejects requests from other web pages, so a website you visit cannot start a paid translation. API keys stay in `.env` and are never sent to the browser.
+The server listens only on `127.0.0.1` and rejects requests from other web pages, so a website you visit cannot start a paid translation or change your key. Stored keys are never sent to the browser, and the translator process receives the key through its environment, not its command line.
 
 ## Command line
 
@@ -221,3 +234,7 @@ After `--apply`, run `book_translator.py` again with the same `--workdir`; only 
 ## License
 
 MIT
+
+## Support
+
+Book Translator is free and open source. If it saved you time, you can [buy me a coffee](https://buymeacoffee.com/lancemakedance). Bug reports and ideas are welcome in [issues](https://github.com/LanceDance/translate_epub/issues).

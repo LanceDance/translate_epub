@@ -32,6 +32,7 @@ import book_translator as bt
 HERE = Path(__file__).resolve().parent
 BOOKS = HERE / 'books'
 INDEX = HERE / 'web' / 'index.html'
+HELP = HERE / 'web' / 'help.html'
 MAX_UPLOAD = 300 * 1024 * 1024
 SAFE_NAME = re.compile(r'[^\w.\- ]+', re.UNICODE)
 
@@ -60,12 +61,155 @@ def default_models(provider: str) -> dict:
 def config() -> dict:
     return {
         'default_provider': os.environ.get('TRANSLATOR_PROVIDER', 'anthropic'),
-        'keys': {'anthropic': bool(os.environ.get('ANTHROPIC_API_KEY')),
-                 'openai': bool(os.environ.get('OPENAI_API_KEY'))},
+        'keys': key_status(),
+        'keychain': keychain_name(),
         'defaults': {p: default_models(p) for p in ('anthropic', 'openai')},
         'models': {'anthropic': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('claude')],
                    'openai': [m for m in bt.MODEL_PRICING_USD_PER_MILLION if m.startswith('gpt')]},
     }
+
+
+# --------------------------------------------------------------------------- API keys
+#
+# Keys are stored in the operating system's keychain (macOS Keychain, Windows Credential
+# Manager, Linux Secret Service) when the optional 'keyring' package is installed: the OS
+# encrypts them and ties them to the user account. Without it they go to .env, which is
+# made readable by the current user only. The browser never receives a stored key back.
+
+KEY_NAMES = {'anthropic': 'ANTHROPIC_API_KEY', 'openai': 'OPENAI_API_KEY'}
+ENV_FILE = HERE / '.env'
+_key_lock = threading.Lock()
+
+
+def _keyring():
+    """The keyring module if a real (encrypted) backend is available, else None."""
+    try:
+        import keyring
+        backend = keyring.get_keyring()
+    except Exception:
+        return None
+    return keyring if getattr(backend, 'priority', 0) > 0 else None
+
+
+def keychain_name() -> str | None:
+    kr = _keyring()
+    if kr is None:
+        return None
+    name = type(kr.get_keyring()).__module__
+    if 'macOS' in name or 'OS_X' in name:
+        return 'macOS Keychain'
+    if 'Windows' in name:
+        return 'Windows Credential Manager'
+    if 'SecretService' in name or 'kwallet' in name.lower():
+        return 'system keyring'
+    return 'system keyring'
+
+
+def keychain_get(name: str) -> str | None:
+    kr = _keyring()
+    try:
+        return kr.get_password(bt.KEYRING_SERVICE, name) if kr else None
+    except Exception:
+        return None
+
+
+def get_key(provider: str) -> tuple[str | None, str | None]:
+    """(key, where it is stored): the keychain wins over .env / the environment."""
+    name = KEY_NAMES[provider]
+    key = keychain_get(name)
+    if key:
+        return key, 'keychain'
+    if os.environ.get(name):
+        return os.environ[name], 'env'
+    return None, None
+
+
+def mask(key: str) -> str:
+    return (key[:7] + '…' + key[-4:]) if len(key) > 16 else '…' + key[-2:]
+
+
+def key_status() -> dict:
+    out = {}
+    for provider in KEY_NAMES:
+        key, source = get_key(provider)
+        out[provider] = {'set': bool(key), 'source': source, 'hint': mask(key) if key else None}
+    return out
+
+
+def _write_env_key(name: str, value: str | None):
+    """Set (or with None remove) NAME=... in .env, keeping every other line; owner-only permissions."""
+    lines = ENV_FILE.read_text(encoding='utf-8').splitlines() if ENV_FILE.exists() else []
+    pattern = re.compile(rf'^\s*(export\s+)?{re.escape(name)}\s*=')
+    kept = [line for line in lines if not pattern.match(line)]
+    if value is None and len(kept) == len(lines):
+        return
+    if value is not None:
+        kept.append(f'{name}={value}')
+    tmp = ENV_FILE.with_suffix('.tmp')
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'w', encoding='utf-8') as f:
+        f.write('\n'.join(kept) + ('\n' if kept else ''))
+    os.replace(tmp, ENV_FILE)
+    os.chmod(ENV_FILE, 0o600)
+
+
+def validate_key(provider: str, key: str):
+    """Check the key with a free request (list models), so a typo is caught before a run."""
+    try:
+        if provider == 'anthropic':
+            from anthropic import Anthropic
+            Anthropic(api_key=key, timeout=20, max_retries=1).models.list(limit=1)
+        else:
+            from openai import OpenAI
+            OpenAI(api_key=key, timeout=20, max_retries=1).models.list()
+    except ImportError:
+        pkg = 'anthropic' if provider == 'anthropic' else 'openai'
+        raise ApiError(400, f"The '{pkg}' package is not installed: pip install {pkg}")
+    except Exception as exc:
+        status = getattr(exc, 'status_code', None)
+        if status in (401, 403):
+            raise ApiError(400, 'The provider rejected this key. Check that you copied the whole key.')
+        # Never echo the key; provider messages do not contain it, but stay generic.
+        raise ApiError(502, f'Could not verify the key ({type(exc).__name__}). Check your internet connection.')
+
+
+def save_key(data: dict) -> dict:
+    provider = data.get('provider')
+    if provider not in KEY_NAMES:
+        raise ApiError(400, 'Unknown provider')
+    key = str(data.get('key') or '').strip()
+    if not key or len(key) > 400 or any(c.isspace() for c in key):
+        raise ApiError(400, 'Paste the API key (one line, no spaces)')
+    validate_key(provider, key)
+    name = KEY_NAMES[provider]
+    with _key_lock:
+        kr = _keyring()
+        if kr is not None:
+            kr.set_password(bt.KEYRING_SERVICE, name, key)
+            # Do not leave a plain-text copy behind.
+            _write_env_key(name, None)
+            os.environ.pop(name, None)
+        else:
+            _write_env_key(name, key)
+            os.environ[name] = key
+    return key_status()
+
+
+def delete_key(data: dict) -> dict:
+    provider = data.get('provider')
+    if provider not in KEY_NAMES:
+        raise ApiError(400, 'Unknown provider')
+    name = KEY_NAMES[provider]
+    with _key_lock:
+        kr = _keyring()
+        if kr is not None:
+            try:
+                kr.delete_password(bt.KEYRING_SERVICE, name)
+            except Exception:
+                pass
+        _write_env_key(name, None)
+        os.environ.pop(name, None)
+    return key_status()
 
 
 # --------------------------------------------------------------------------- books
@@ -77,7 +221,7 @@ _book_lock = threading.Lock()
 def book_path(name: str) -> Path:
     path = BOOKS / Path(str(name)).name
     if path.suffix.lower() != '.epub' or not path.is_file():
-        raise ApiError(404, 'Kniha nenalezena')
+        raise ApiError(404, 'Book not found')
     return path
 
 
@@ -140,9 +284,9 @@ def list_books() -> list:
 def save_upload(name: str, body: bytes) -> dict:
     name = SAFE_NAME.sub('_', Path(name).name).strip() or 'book.epub'
     if not name.lower().endswith('.epub'):
-        raise ApiError(400, 'Nahrajte soubor .epub')
+        raise ApiError(400, 'Upload an .epub file')
     if not body.startswith(b'PK'):
-        raise ApiError(400, 'Soubor není platný EPUB (ZIP)')
+        raise ApiError(400, 'Not a valid EPUB (ZIP) file')
     BOOKS.mkdir(exist_ok=True)
     path = BOOKS / name
     tmp = path.with_suffix('.upload')
@@ -151,7 +295,7 @@ def save_upload(name: str, body: bytes) -> dict:
         bt.parse_epub(tmp)
     except Exception as exc:
         tmp.unlink(missing_ok=True)
-        raise ApiError(400, f'EPUB nelze načíst: {exc}')
+        raise ApiError(400, f'Cannot read the EPUB: {exc}')
     os.replace(tmp, path)
     return public_book(book_info(path))
 
@@ -186,8 +330,9 @@ def estimate(settings: dict) -> dict:
     models = resolved_models(settings)
     quality = settings.get('quality', 'balanced')
     preview = int(settings.get('preview_chapters') or 0)
-    job_dir = workdir_for(info['name'], settings.get('language', 'czech'))
-    state = bt.read_json(job_dir / 'checkpoint.json', {}) if job_dir.exists() else {}
+    # Without a language yet, estimate as a new book (nothing translated, nothing cached).
+    job_dir = workdir_for(info['name'], settings['language']) if str(settings.get('language') or '').strip() else None
+    state = bt.read_json(job_dir / 'checkpoint.json', {}) if job_dir and job_dir.exists() else {}
     done = state.get('translations', {})
 
     if preview > 0:
@@ -230,32 +375,46 @@ class ApiError(Exception):
 
 
 def safe_language(language: str) -> str:
-    language = re.sub(r'[^\w-]+', '', str(language or '').strip().lower(), flags=re.UNICODE)
+    """Readable target-language name for the model, e.g. 'czech' or 'brazilian portuguese'."""
+    language = re.sub(r"[^\w\s()'-]+", '', str(language or ''), flags=re.UNICODE)
+    language = ' '.join(language.split()).lower()[:40]
     if not language:
-        raise ApiError(400, 'Zadejte cílový jazyk')
+        raise ApiError(400, 'Choose a target language')
     return language
 
 
+def language_slug(language: str) -> str:
+    """File-name form of a language name: 'brazilian portuguese' -> 'brazilian_portuguese'."""
+    return re.sub(r'\W+', '_', safe_language(language), flags=re.UNICODE).strip('_')
+
+
 def workdir_for(book: str, language: str) -> Path:
-    return BOOKS / f'{Path(book).stem}_{safe_language(language)}_work'
+    return BOOKS / f'{Path(book).stem}_{language_slug(language)}_work'
 
 
 def job_dir(job_id: str) -> Path:
     path = BOOKS / Path(str(job_id)).name
     if not path.name.endswith('_work') or not (path / 'job.json').is_file():
-        raise ApiError(404, 'Překlad nenalezen')
+        raise ApiError(404, 'Translation not found')
     return path
 
 
 def resolved_models(settings: dict) -> dict:
     provider = settings.get('provider') or config()['default_provider']
     if provider not in ('anthropic', 'openai'):
-        raise ApiError(400, 'Neznámý poskytovatel')
+        raise ApiError(400, 'Unknown provider')
     defaults = default_models(provider)
     return {k: (str(settings.get(k) or '').strip() or v) for k, v in defaults.items()}
 
 
+WINDOWS = os.name == 'nt'
+
+
 def pid_alive(pid) -> bool:
+    if WINDOWS:
+        # os.kill(pid, 0) would send Ctrl+C on Windows. A run started by an earlier
+        # server process is only tracked on macOS/Linux.
+        return False
     try:
         os.kill(int(pid), 0)
         return True
@@ -316,12 +475,14 @@ def start_job(settings: dict) -> dict:
     language = safe_language(settings.get('language', 'czech'))
     provider = settings.get('provider') or config()['default_provider']
     models = resolved_models(settings)
-    key_name = 'ANTHROPIC_API_KEY' if provider == 'anthropic' else 'OPENAI_API_KEY'
-    if not os.environ.get(key_name):
-        raise ApiError(400, f'Chybí {key_name} v souboru .env')
+    if provider not in KEY_NAMES:
+        raise ApiError(400, 'Unknown provider')
+    api_key, _source = get_key(provider)
+    if not api_key:
+        raise ApiError(400, f'Add your {"Anthropic" if provider == "anthropic" else "OpenAI"} API key first')
     quality = settings.get('quality', 'balanced')
     if quality not in ('fast', 'balanced', 'thorough'):
-        raise ApiError(400, 'Neplatná kvalita')
+        raise ApiError(400, 'Invalid quality')
     preview = max(0, int(settings.get('preview_chapters') or 0))
     concurrency = min(16, max(1, int(settings.get('concurrency') or 4)))
     batch_chars = min(60000, max(2000, int(settings.get('batch_chars') or 20000)))
@@ -331,14 +492,14 @@ def start_job(settings: dict) -> dict:
     job_id = workdir.name
     old = bt.read_json(workdir / 'job.json', {})
     if is_running(job_id, bt.read_json(workdir / 'progress.json', {})):
-        raise ApiError(409, 'Tento překlad už běží')
+        raise ApiError(409, 'This translation is already running')
     old_models = {k: old.get('settings', {}).get(k) for k in models}
     if old and (workdir / 'checkpoint.json').exists() and old_models != models:
-        raise ApiError(409, 'Kniha je rozpracovaná s jinými modely ('
+        raise ApiError(409, 'This book is in progress with other models ('
                        + ', '.join(f'{v}' for v in old_models.values())
-                       + '). Ponechte původní modely, jinak by se musela přeložit znovu.')
+                       + '). Keep the original models, otherwise it would have to be translated again.')
 
-    output = BOOKS / f'{book.stem}_{language}.epub'
+    output = BOOKS / f'{book.stem}_{language_slug(language)}.epub'
     clean = {'book': book.name, 'language': language, 'provider': provider, **models,
              'quality': quality, 'preview_chapters': preview, 'concurrency': concurrency,
              'batch_chars': batch_chars, 'skip_editing': bool(settings.get('skip_editing')),
@@ -367,8 +528,12 @@ def start_job(settings: dict) -> dict:
     # The translator replaces progress.json once it starts; remove the stale one so a
     # failure before that point is not reported as the previous run's result.
     (workdir / 'progress.json').unlink(missing_ok=True)
-    proc = subprocess.Popen(cmd, cwd=HERE, stdout=log, stderr=subprocess.STDOUT,
-                            stdin=subprocess.DEVNULL, start_new_session=True)
+    # The key goes to the translator through its environment, never on the command line
+    # (where other users could see it in the process list).
+    env = {**os.environ, KEY_NAMES[provider]: api_key}
+    proc = subprocess.Popen(cmd, cwd=HERE, env=env, stdout=log, stderr=subprocess.STDOUT,
+                            stdin=subprocess.DEVNULL, start_new_session=not WINDOWS,
+                            creationflags=subprocess.CREATE_NEW_PROCESS_GROUP if WINDOWS else 0)
     log.close()
     bt.write_json(workdir / 'progress.json', {'status': 'running', 'phase': 'starting', 'pid': proc.pid,
                                               'preview': preview, 'started': time.time(),
@@ -386,16 +551,24 @@ def stop_job(job_id: str) -> dict:
         proc = PROCESSES.get(job_id)
     pid = proc.pid if proc is not None else prog.get('pid')
     if not is_running(job_id, prog) or not pid:
-        raise ApiError(409, 'Překlad neběží')
-    try:
-        os.killpg(int(pid), signal.SIGTERM)
-    except ProcessLookupError:
-        pass
-    if proc is not None:
+        raise ApiError(409, 'The translation is not running')
+    if WINDOWS:
+        if proc is not None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+    else:
         try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            os.killpg(int(pid), signal.SIGKILL)
+            os.killpg(int(pid), signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        if proc is not None:
+            try:
+                proc.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                os.killpg(int(pid), signal.SIGKILL)
     prog.update(status='stopped', updated=time.time())
     bt.write_json(path / 'progress.json', prog)
     return job_status(path)
@@ -418,7 +591,7 @@ def download_path(job_id: str, kind: str) -> Path:
     if kind == 'preview':
         output = output.with_name(output.stem + '_preview.epub')
     if output.parent != BOOKS or not output.is_file():
-        raise ApiError(404, 'Soubor zatím neexistuje')
+        raise ApiError(404, 'The file does not exist yet')
     return output
 
 
@@ -447,18 +620,18 @@ class Handler(BaseHTTPRequestHandler):
     def body(self) -> bytes:
         length = int(self.headers.get('Content-Length') or 0)
         if length > MAX_UPLOAD:
-            raise ApiError(413, 'Soubor je příliš velký')
+            raise ApiError(413, 'File too large')
         return self.rfile.read(length)
 
     def json_body(self) -> dict:
         if not (self.headers.get('Content-Type') or '').startswith('application/json'):
-            raise ApiError(415, 'Očekáván JSON')
+            raise ApiError(415, 'Expected JSON')
         try:
             data = json.loads(self.body() or b'{}')
         except ValueError:
-            raise ApiError(400, 'Neplatný JSON')
+            raise ApiError(400, 'Invalid JSON')
         if not isinstance(data, dict):
-            raise ApiError(400, 'Neplatný JSON')
+            raise ApiError(400, 'Invalid JSON')
         return data
 
     def dispatch(self, method: str):
@@ -474,6 +647,8 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if method == 'GET' and not parts:
                 return self.send_file(INDEX, 'text/html; charset=utf-8')
+            if method == 'GET' and parts == ['help']:
+                return self.send_file(HELP, 'text/html; charset=utf-8')
             if parts[:1] != ['api']:
                 return self.send_json({'error': 'Not found'}, 404)
             route = parts[1:]
@@ -484,6 +659,10 @@ class Handler(BaseHTTPRequestHandler):
             if method == 'POST' and route == ['books']:
                 name = (query.get('name') or ['book.epub'])[0]
                 return self.send_json(save_upload(name, self.body()))
+            if method == 'POST' and route == ['keys']:
+                return self.send_json(save_key(self.json_body()))
+            if method == 'POST' and route == ['keys', 'delete']:
+                return self.send_json(delete_key(self.json_body()))
             if method == 'POST' and route == ['estimate']:
                 return self.send_json(estimate(self.json_body()))
             if method == 'GET' and route == ['jobs']:
@@ -505,7 +684,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.send_json({'error': str(exc)}, exc.status)
         except Exception as exc:
             print(f'Error handling {method} {self.path}: {exc!r}', file=sys.stderr)
-            return self.send_json({'error': f'Chyba serveru: {exc}'}, 500)
+            return self.send_json({'error': f'Server error: {exc}'}, 500)
 
     def send_file(self, path: Path, content_type: str, download: str | None = None):
         data = path.read_bytes()
