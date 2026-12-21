@@ -3,8 +3,41 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Book Translator: translate EPUB novels with AI</title>
-<meta name="description" content="Free, open-source app that translates EPUB novels with Claude or GPT the way a literary translator works: it reads the whole book first, keeps names and tone consistent, then checks and edits every chapter.">
+<title>Translate EPUB books with AI – free EPUB translator app | Book Translator</title>
+<meta name="description" content="Translate EPUB ebooks into any language with AI (Claude or GPT). Free, open-source EPUB translator for Mac, Windows and Linux that keeps names, tone and formatting consistent across the whole book.">
+<link rel="canonical" href="https://lancedance.github.io/translate_epub/">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2d5f8b">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Book Translator">
+<meta property="og:title" content="Translate EPUB books with AI – Book Translator">
+<meta property="og:description" content="Free, open-source app that translates EPUB ebooks with Claude or GPT the way a literary translator would, and gives you back a finished EPUB.">
+<meta property="og:url" content="https://lancedance.github.io/translate_epub/">
+<meta property="og:image" content="https://lancedance.github.io/translate_epub/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Translate EPUB books with AI – Book Translator">
+<meta name="twitter:description" content="Free, open-source EPUB translator for Mac, Windows and Linux. Works with Claude or GPT.">
+<meta name="twitter:image" content="https://lancedance.github.io/translate_epub/og-image.png">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  "name": "Book Translator",
+  "alternateName": ["EPUB Translator", "translate_epub"],
+  "description": "Free, open-source desktop app that translates EPUB ebooks and novels into any language with AI (Claude or GPT), keeping names, tone and formatting consistent.",
+  "applicationCategory": "UtilitiesApplication",
+  "operatingSystem": "macOS, Windows, Linux",
+  "url": "https://lancedance.github.io/translate_epub/",
+  "downloadUrl": "https://github.com/LanceDance/translate_epub/releases/latest",
+  "image": "https://lancedance.github.io/translate_epub/og-image.png",
+  "license": "https://opensource.org/licenses/MIT",
+  "isAccessibleForFree": true,
+  "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }
+}
+</script>
 <style>
   :root {
     --bg: #f5f4f0; --card: #fff; --ink: #1c1c1a; --muted: #6b6a65; --line: #e3e1da;
@@ -110,6 +143,54 @@
   footer { text-align: center; color: var(--muted); font-size: 13.5px; padding: 40px 0 48px; }
   footer a { color: var(--muted); }
 </style>
+<script type="application/ld+json">
+{
+ "@context": "https://schema.org",
+ "@type": "FAQPage",
+ "mainEntity": [
+  {
+   "@type": "Question",
+   "name": "Which languages does it support?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Any language the AI model writes well. It is tuned for translating English fiction; the bible handles language-specific decisions such as formal and informal address (for example Czech vykání and tykání) or feminine surname forms."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Is the result ready to publish?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "It is a strong, checked and edited draft. No automatic step replaces a human reader: read at least the preview carefully, and have the book read before publishing it."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Which books may I translate?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Only books you have the right to process: your own texts, public-domain works, or books whose rights holder has given permission. Do not distribute translations of copyrighted books."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Does it work on Windows and Linux?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "Yes. Every release is built for macOS (Apple Silicon and Intel), Windows and Linux, and each build is tested automatically on its system. Day-to-day use is mostly on macOS, so reports from Windows and Linux users are especially welcome. API keys go to the macOS Keychain, the Windows Credential Manager or the Linux Secret Service keyring when available."
+   }
+  },
+  {
+   "@type": "Question",
+   "name": "Do you see my books or my key?",
+   "acceptedAnswer": {
+    "@type": "Answer",
+    "text": "No. Everything runs on your computer. The book text goes directly from your computer to the AI provider you selected."
+   }
+  }
+ ]
+}
+</script>
 </head>
 <body>
 <div class="wrap">
@@ -122,8 +203,8 @@
   </nav>
 
   <header class="hero">
-    <h1>Translate novels with AI, <em>the way a literary translator would</em></h1>
-    <p>A free, open-source app for your computer. It reads the whole book first, keeps names, tone and forms of address consistent, then checks and edits every chapter, and gives you back a finished EPUB.</p>
+    <h1>Translate EPUB books with AI, <em>the way a literary translator would</em></h1>
+    <p>A free, open-source EPUB translator for your computer. It reads the whole book first, keeps names, tone and forms of address consistent, then checks and edits every chapter, and gives you back a finished EPUB.</p>
     <div class="cta">
       <a class="btn primary" href="#download">Download for free</a>
       <a class="btn" href="https://github.com/LanceDance/translate_epub">View on GitHub</a>
@@ -132,7 +213,7 @@
     <div class="shot">
       <picture>
         <source srcset="screenshots/app-dark.png" media="(prefers-color-scheme: dark)">
-        <img src="screenshots/app-light.png" alt="The Book Translator app: a selected book, the choice between a preview and the whole book with cost estimates, and a list of running and finished translations" width="1100" height="1720">
+        <img src="screenshots/app-light.png" alt="Book Translator, an app to translate EPUB ebooks with AI: a selected book, the choice between a preview and the whole book with cost estimates, and a list of running and finished translations" width="1100" height="1720">
       </picture>
     </div>
   </header>
@@ -154,6 +235,11 @@
       <div class="feature"><div class="icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg></div>
         <h3>Private by design</h3><p>Runs on your computer. Your API key is stored encrypted in the system keychain, and your books go only to the AI provider you choose.</p></div>
     </div>
+  </section>
+
+  <section id="languages">
+    <h2>Translate an EPUB into any language</h2>
+    <p class="sub">Translate ebooks from English into Czech, Slovak, Polish, German, French, Spanish, Italian, Portuguese, Dutch, Ukrainian, Hungarian, Swedish or any other language the AI writes well. The translated book is a normal EPUB file that opens on Kindle (via Send to Kindle), Kobo, Apple Books, PocketBook and any other e-reader.</p>
   </section>
 
   <section id="how">
