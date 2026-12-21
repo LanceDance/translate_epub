@@ -1,8 +1,8 @@
-# Book Translator
+# Book Translator – translate EPUB books with AI
 
-**Translate EPUB novels with AI, the way a literary translator would.**
+**Translate EPUB novels and ebooks with AI, the way a literary translator would.**
 
-Book Translator is a free app for macOS, Windows and Linux. Drop in an EPUB, choose a language, and get back a translated EPUB with the original formatting. It works with **Claude** (Anthropic) or **GPT** (OpenAI) using your own API key, and runs entirely on your computer.
+Book Translator is a free, open-source EPUB translator for macOS, Windows and Linux. Drop in an EPUB, choose a language, and get back a translated EPUB with the original formatting. It works with **Claude** (Anthropic) or **GPT** (OpenAI) using your own API key, and runs entirely on your computer.
 
 [**Download**](#download) · [Project page](https://lancedance.github.io/translate_epub/) · [Buy me a coffee](https://buymeacoffee.com/lancemakedance) · [Report a problem](https://github.com/LanceDance/translate_epub/issues)
 
