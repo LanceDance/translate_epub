@@ -214,7 +214,7 @@
     <details><summary>What happens if a translation stops or fails?</summary>
       <p>Press <em>Resume</em>. Work is saved after every batch, so the run continues from the last saved batch and nothing finished is paid for again. The log shows why it stopped; common causes are a missing or invalid API key, rate limits, or no internet connection.</p></details>
     <details><summary>How do I change a decision in the bible, for example formal instead of informal address?</summary>
-      <p>Open <code>books/&lt;book&gt;_&lt;language&gt;_work/checkpoint.json</code> in a text editor and edit the <code>bible</code> entry (not <code>book_bible.json</code>, which is only a copy and is overwritten). Then press <em>Rerun preview</em>: the preview chapters are retranslated with the new decisions. Chapters translated in a whole-book run are never retranslated automatically.</p></details>
+      <p>After the preview, press <em>Edit bible</em> on the translation, change the entry (for example <code>Anna -&gt; Inspector Hale: formal</code>) and save. Then press <em>Rerun preview</em>: the preview chapters are retranslated with the new decisions, and the whole book follows them. The bible can be edited only while the translation is not running. Chapters already translated in a whole-book run are never retranslated automatically.</p></details>
     <details><summary>Is the translation ready to publish?</summary>
       <p>It is a strong draft that has been checked and edited, but no automatic step replaces a human reader. Read at least the preview carefully, and have the whole book read before publishing it.</p></details>
     <details><summary>What about poems, songs and wordplay?</summary>

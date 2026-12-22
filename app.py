@@ -521,6 +521,7 @@ def job_status(path: Path) -> dict:
         'progress': prog,
         'has_output': output.name != '' and output.is_file(),
         'has_preview': output.name != '' and preview.is_file(),
+        'has_bible': (path / 'book_bible.json').is_file(),
         'output_path': str(output) if output.name and output.is_file() else None,
         'preview_path': str(preview) if output.name and preview.is_file() else None,
         'updated': prog.get('updated') or job.get('created', 0),
@@ -667,6 +668,68 @@ def stop_job(job_id: str) -> dict:
     return job_status(path)
 
 
+# --------------------------------------------------------------------------- bible
+
+BIBLE_MAX_ITEMS = 200
+BIBLE_MAX_CHARS = 1000
+
+
+def bible_line(item) -> str:
+    """One bible entry as an editable line; a term found during translation is 'source = target'."""
+    if isinstance(item, dict):
+        return f"{item.get('source', '')} = {item.get('target', '')}".strip()
+    return str(item)
+
+
+def read_bible(job_id: str) -> dict:
+    path = job_dir(job_id)
+    bible = bt.read_json(path / 'checkpoint.json', {}).get('bible')
+    if not bible:
+        raise ApiError(404, 'The translation bible is written when the book has been read. Run a preview first.')
+    return {'sections': {k: [bible_line(x) for x in bible.get(k) or []] for k in bt.BIBLE_KEYS},
+            'running': is_running(path.name, bt.read_json(path / 'progress.json', {}))}
+
+
+def save_bible(job_id: str, data: dict) -> dict:
+    """Replace the bible's entries with the edited lines.
+
+    The translator reads the bible from checkpoint.json when it starts, so edits are refused
+    while it runs (it would overwrite them). A line left as it was keeps its original entry,
+    so terms found during translation stay structured; edited and new lines become rules.
+    """
+    path = job_dir(job_id)
+    if is_running(path.name, bt.read_json(path / 'progress.json', {})):
+        raise ApiError(409, 'Stop the translation before editing the bible')
+    sections = data.get('sections')
+    if not isinstance(sections, dict) or set(sections) - set(bt.BIBLE_KEYS):
+        raise ApiError(400, 'Invalid bible')
+    checkpoint = path / 'checkpoint.json'
+    state = bt.read_json(checkpoint, None)
+    if not isinstance(state, dict) or not state.get('bible'):
+        raise ApiError(404, 'The translation bible does not exist yet')
+    bible = dict(state['bible'])
+    for key, lines in sections.items():
+        if not isinstance(lines, list) or not all(isinstance(x, str) for x in lines):
+            raise ApiError(400, 'Invalid bible')
+        lines = [' '.join(x.split()) for x in lines]
+        lines = [x for x in lines if x]
+        if len(lines) > BIBLE_MAX_ITEMS or any(len(x) > BIBLE_MAX_CHARS for x in lines):
+            raise ApiError(400, f'Keep each section under {BIBLE_MAX_ITEMS} lines '
+                                f'of at most {BIBLE_MAX_CHARS} characters')
+        if not lines and key not in bible:
+            continue
+        original = {}
+        for item in bible.get(key) or []:
+            original.setdefault(' '.join(bible_line(item).split()), item)
+        bible[key] = [original.get(x, x) for x in lines]
+    changed = bible != state['bible']
+    if changed:
+        state['bible'] = bible
+        bt.write_json(checkpoint, state)
+        bt.write_json(path / 'book_bible.json', bible)
+    return {'changed': changed}
+
+
 def read_log(job_id: str, lines: int = 200) -> str:
     path = job_dir(job_id) / 'run.log'
     if not path.exists():
@@ -787,6 +850,10 @@ class Handler(BaseHTTPRequestHandler):
                 job_id, action = route[1], route[2]
                 if method == 'POST' and action == 'stop':
                     return self.send_json(stop_job(job_id))
+                if method == 'GET' and action == 'bible':
+                    return self.send_json(read_bible(job_id))
+                if method == 'POST' and action == 'bible':
+                    return self.send_json(save_bible(job_id, self.json_body()))
                 if method == 'GET' and action == 'log':
                     return self.send_json({'log': read_log(job_id)})
                 if method == 'POST' and action == 'reveal':

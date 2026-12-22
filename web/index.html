@@ -46,6 +46,18 @@
   .dlg-head { display: flex; justify-content: space-between; align-items: center; padding: 18px 22px 0; }
   .dlg-head h3 { margin: 0; font-size: 17px; }
   .dlg-body { padding: 14px 22px 22px; display: grid; gap: 14px; }
+  /* bible editor */
+  dialog.wide { width: min(860px, calc(100vw - 32px)); }
+  .bible-body { max-height: min(68vh, 720px); overflow-y: auto; }
+  .bible-section label { color: var(--ink); font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+  .bible-section .hint { margin: 0 0 6px; }
+  .bible-section textarea { width: 100%; padding: 9px 11px; border: 1px solid var(--line); border-radius: 8px;
+                            background: var(--card); color: var(--ink); font-family: inherit; font-size: 13.5px;
+                            line-height: 1.5; resize: vertical; }
+  .bible-section textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .dlg-foot { display: flex; justify-content: flex-end; align-items: center; gap: 10px; flex-wrap: wrap;
+              padding: 14px 22px 18px; border-top: 1px solid var(--line); }
+  .dlg-foot .msg { margin-right: auto; }
   .key-row { border: 1px solid var(--line); border-radius: 10px; padding: 14px; display: grid; gap: 10px; }
   .key-row .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .key-row .name { font-weight: 650; }
@@ -325,6 +337,16 @@
     <div id="keyRows"></div>
     <div class="storage" id="storageNote"></div>
   </div>
+</dialog>
+
+<dialog id="bibleDialog" class="wide" aria-labelledby="bibleTitle">
+  <div class="dlg-head"><h3 id="bibleTitle">Translation bible</h3><button class="link" id="bibleClose" aria-label="Close">Close</button></div>
+  <div class="dlg-body bible-body">
+    <p class="hint" style="margin:0">These decisions are binding for every chapter. One entry per line. Change what the preview got wrong, for example formal instead of informal address, or a name form.</p>
+    <div id="bibleSections"></div>
+  </div>
+  <div class="dlg-foot"><span class="msg" id="bibleMsg"></span>
+    <button id="bibleCancel">Cancel</button><button class="primary" id="bibleSave">Save</button></div>
 </dialog>
 
 <script>
@@ -697,6 +719,7 @@ async function renderJobs() {
       if (j.status === 'preview_done') actions.push(`<button class="primary" data-run="${esc(j.id)}" data-preview="0">Translate the whole book</button>`);
       if (j.status === 'preview_done') actions.push(`<button data-run="${esc(j.id)}" data-preview="${s.preview_chapters || 2}">Rerun preview</button>`);
       if (j.status === 'stopped' || j.status === 'error') actions.push(`<button class="primary" data-run="${esc(j.id)}">Resume</button>`);
+      if (j.has_bible) actions.push(`<button data-bible="${esc(j.id)}">Edit bible</button>`);
     }
     actions.push(`<button class="link" data-log="${esc(j.id)}">${openLogs.has(j.id) ? 'Hide log' : 'Show log'}</button>`);
     const revealLabel = { mac: 'Show in Finder', windows: 'Show in Explorer' }[CONFIG && CONFIG.platform] || 'Open folder';
@@ -737,11 +760,74 @@ async function loadLog(id) {
   if (stick) el.scrollTop = el.scrollHeight;
 }
 
+// ---------------------------------------------------------------- bible editor
+// Most edited first: address and names are where a preview most often needs a correction.
+const BIBLE_SECTIONS = [
+  ['address', 'Forms of address', 'Who uses formal or informal address with whom, e.g. "Anna -> Inspector Hale: formal".'],
+  ['characters', 'Characters', 'Name: gender; role; the name form to use in the translation.'],
+  ['naming', 'Names', 'Rules for names, e.g. surname forms, declension, titles, nicknames.'],
+  ['glossary', 'Glossary', 'Terms and how to translate them, e.g. "the Yard = Scotland Yard".'],
+  ['speech', 'How characters speak', 'Register, slang, swearing, verbal tics.'],
+  ['style', 'Style', 'Narrative voice, tense, tone.'],
+  ['wordplay', 'Wordplay', 'Puns, verses and jokes, and how to recreate them.'],
+  ['recurring_motifs', 'Recurring phrases', 'Phrases that must be worded the same way every time.'],
+  ['conventions', 'Conventions', 'Quotation marks, dialogue punctuation, dates, chapter headings.'],
+  ['risks', 'Watch out for', 'Reveals and traps the translator must keep in mind.'],
+];
+let bibleJob = null, bibleLoaded = '';
+
+const bibleValue = () => Object.fromEntries(BIBLE_SECTIONS.map(([key]) =>
+  [key, $(`bible-${key}`).value.split('\n').map((x) => x.trim()).filter(Boolean)]));
+
+async function openBible(id) {
+  const data = await api(`/api/jobs/${encodeURIComponent(id)}/bible`);
+  bibleJob = id;
+  $('bibleSections').innerHTML = BIBLE_SECTIONS.map(([key, title, hint]) => {
+    const lines = data.sections[key] || [];
+    return `<div class="bible-section"><label for="bible-${key}">${esc(title)}</label>
+      <p class="hint">${esc(hint)}</p>
+      <textarea id="bible-${key}" rows="${Math.min(12, Math.max(3, lines.length + 1))}" spellcheck="false">${esc(lines.join('\n'))}</textarea></div>`;
+  }).join('');
+  bibleLoaded = JSON.stringify(bibleValue());
+  $('bibleMsg').className = 'msg'; $('bibleMsg').textContent = '';
+  $('bibleSave').disabled = data.running;
+  if (data.running) { $('bibleMsg').className = 'msg err'; $('bibleMsg').textContent = 'Stop the translation before editing the bible.'; }
+  $('bibleDialog').showModal();
+  $('bible-address').focus();
+}
+
+function closeBible() {
+  if (JSON.stringify(bibleValue()) !== bibleLoaded && !confirm('Discard your changes to the bible?')) return;
+  $('bibleDialog').close();
+}
+
+async function saveBible() {
+  const btn = $('bibleSave'), msg = $('bibleMsg');
+  btn.disabled = true;
+  try {
+    const res = await post(`/api/jobs/${encodeURIComponent(bibleJob)}/bible`, { sections: bibleValue() });
+    bibleLoaded = JSON.stringify(bibleValue());
+    const job = (await api('/api/jobs')).find((j) => j.id === bibleJob) || {};
+    msg.className = 'msg';
+    msg.textContent = !res.changed ? 'No changes.'
+      : job.status === 'preview_done' ? 'Saved. Press Rerun preview to retranslate the preview chapters with your changes.'
+      : job.status === 'done' ? 'Saved. The book is already translated; the changes apply only if you translate it again.'
+      : 'Saved. Chapters that are not translated yet will follow it.';
+  } catch (err) { msg.className = 'msg err'; msg.textContent = err.message; }
+  btn.disabled = false;
+}
+
+$('bibleSave').addEventListener('click', saveBible);
+$('bibleCancel').addEventListener('click', closeBible);
+$('bibleClose').addEventListener('click', closeBible);
+$('bibleDialog').addEventListener('cancel', (ev) => { ev.preventDefault(); closeBible(); });
+
 $('jobs').addEventListener('click', async (ev) => {
   const btn = ev.target.closest('button');
   if (!btn) return;
   try {
     if (btn.dataset.reveal) { await post(`/api/jobs/${encodeURIComponent(btn.dataset.reveal)}/reveal`, { kind: btn.dataset.kind }); return; }
+    if (btn.dataset.bible) { await openBible(btn.dataset.bible); return; }
     if (btn.dataset.log) { openLogs.has(btn.dataset.log) ? openLogs.delete(btn.dataset.log) : openLogs.add(btn.dataset.log); }
     else if (btn.dataset.stop) { if (!confirm('Stop the translation? Finished work stays saved.')) return; btn.disabled = true; await post(`/api/jobs/${encodeURIComponent(btn.dataset.stop)}/stop`, {}); }
     else if (btn.dataset.run) {
