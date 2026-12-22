@@ -79,7 +79,7 @@ It is a strong draft that has been checked and edited, but nothing automatic rep
 Any language the AI writes well. Common ones have a tile in the app, and you can type any other. The translator is tuned for English fiction.
 
 **Can I change how something is translated, for example formal instead of informal address?**
-Yes. Run a preview, adjust the decision in the translation bible, then rerun the preview. See [Changing a decision in the bible](COMMAND_LINE.md#changing-a-decision-in-the-bible).
+Yes. Run a preview, press **Edit bible** on the translation, change the decision and save, then press **Rerun preview**. The preview chapters are retranslated, and the whole book follows the edited bible. From the command line, see [Changing a decision in the bible](COMMAND_LINE.md#changing-a-decision-in-the-bible).
 
 **What happens if a translation stops?**
 Press *Resume*. Work is saved after every passage, so nothing finished is paid for twice.
