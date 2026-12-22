@@ -105,9 +105,12 @@ jobs:
           path: dist/${{ matrix.artifact }}
           if-no-files-found: error
 
+  # Publishes even when a build is missing, as long as every required file is there:
+  # GitHub sometimes assigns no Apple Silicon runner for hours. Rerunning the missing
+  # build later reruns this job, which then adds the file to the existing release.
   release:
     name: Publish release
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -117,11 +120,29 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
-      - name: Create release
+      - name: Create or update release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          for f in BookTranslator-macos-intel.dmg BookTranslator-windows-x64.zip BookTranslator-linux-x86_64.AppImage; do
+            [ -f "artifacts/$f" ] || { echo "::error::$f was not built; not publishing"; exit 1; }
+          done
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
+            if [ -f artifacts/BookTranslator-macos-apple-silicon.dmg ]; then
+              gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+                | grep -v 'The Apple Silicon build is not ready yet' > notes.md || true
+              gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            fi
+            exit 0
+          fi
+          notes=()
+          if [ ! -f artifacts/BookTranslator-macos-apple-silicon.dmg ]; then
+            echo "::warning::Publishing without the Apple Silicon build"
+            printf '%s\n' "**The Apple Silicon build is not ready yet and will be added to this release later.** Until then, the Intel version runs on Apple Silicon Macs through Rosetta." > notes.md
+            notes=(--notes-file notes.md)
+          fi
           gh release create "$GITHUB_REF_NAME" artifacts/* \
             --repo "$GITHUB_REPOSITORY" \
             --title "Book Translator ${GITHUB_REF_NAME#v}" \
-            --generate-notes
+            --generate-notes "${notes[@]}"
