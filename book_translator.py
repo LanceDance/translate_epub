@@ -55,6 +55,11 @@ except ImportError as exc:
 LOG = logging.getLogger('novel')
 NS = {'opf':'http://www.idpf.org/2007/opf','dc':'http://purl.org/dc/elements/1.1/'}
 BLOCK_TAGS = {'p','h1','h2','h3','h4','h5','h6','blockquote','li'}
+# Containers whose text is translated only when they hold text directly and no other
+# block inside, e.g. a footnote written as <aside epub:type="footnote">Text</aside>.
+# A container that wraps paragraphs is left alone; its paragraphs are translated.
+# Table cells are left out: books use tables for layout, such as a motto split into syllables.
+LEAF_CONTAINER_TAGS = {'div','aside','section','dd','dt','figcaption'}
 BREAK = re.compile(r'\s+')
 
 
@@ -310,14 +315,22 @@ def walk(root, path=()):
     for i,ch in enumerate(root): yield from walk(ch,path+(i,))
 
 
+def _is_leaf_container(node):
+    return (lname(node.tag) in LEAF_CONTAINER_TAGS and
+            not any(lname(e.tag) in BLOCK_TAGS or lname(e.tag) in LEAF_CONTAINER_TAGS
+                    for e in node.iter() if e is not node))
+
+
 def paragraphs(root,file,chapter):
     found=[]
     for node,path in walk(root):
         tag=lname(node.tag)
-        if tag not in BLOCK_TAGS: continue
+        if tag not in BLOCK_TAGS and not _is_leaf_container(node): continue
         # Avoid translating nested block content twice.
         if any(lname(element_at(root,path[:n]).tag) in BLOCK_TAGS for n in range(1,len(path))): continue
         text=''.join(node.itertext()).strip()
+        # A container with no letters is decoration, such as a "• • •" scene break.
+        if tag not in BLOCK_TAGS and not any(ch.isalpha() for ch in text): continue
         if text:
             pid=digest(file+':'+'.'.join(map(str,path)))[:18]
             found.append(Paragraph(pid,chapter,text,tag,file,path))
@@ -337,7 +350,14 @@ def parse_epub(src):
     title=(meta.findtext('dc:title',default='',namespaces=NS) if meta is not None else '') or src.stem
     author=(meta.findtext('dc:creator',default='',namespaces=NS) if meta is not None else '') or ''
     manifest={e.attrib['id']:e.attrib for e in opf.findall('.//opf:manifest/opf:item',NS)}
-    spine=[e.attrib['idref'] for e in opf.findall('.//opf:spine/opf:itemref',NS) if e.attrib.get('linear','yes')!='no']
+    itemrefs=opf.findall('.//opf:spine/opf:itemref',NS)
+    # Non-linear items (often the endnotes) come after the reading order, so the
+    # chapter labels of linear items stay the same as before they were included.
+    # The EPUB 3 navigation document is left as it was, as before.
+    nav={i for i,a in manifest.items() if 'nav' in a.get('properties','').split()}
+    spine=([e.attrib['idref'] for e in itemrefs if e.attrib.get('linear','yes')!='no']+
+           [e.attrib['idref'] for e in itemrefs
+            if e.attrib.get('linear','yes')=='no' and e.attrib['idref'] not in nav])
     trees={}; paras=[]
     for n,idref in enumerate(spine):
         item=manifest.get(idref,{})
