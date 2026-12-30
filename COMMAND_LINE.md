@@ -16,6 +16,22 @@ pip install -r requirements.txt
 python book_translator.py <book.epub> [options]
 ```
 
+## Use a Chat Completions server
+
+For a local server that does not implement the Responses API, choose
+`compatible`. Include the API prefix in the URL and use a model served there:
+
+```bash
+python book_translator.py "book.epub" --provider compatible --base-url http://localhost:8000/v1 --model local-model --preview-chapters 1
+```
+
+Only use an endpoint you trust with the book. Set `COMPATIBLE_API_KEY` to a
+key for that server if needed. Without one, the SDK sends a placeholder
+(`local`), never your saved OpenAI or Anthropic key. All phases use the
+specified model unless you override analysis or QA. The model must follow
+the translator's JSON instructions. Prices are unknown even for familiar
+model names. Use a separate work directory when switching providers.
+
 ## Examples
 
 ```bash
@@ -39,7 +55,8 @@ python book_translator.py "book.epub" --workdir "book_czech_work" --export-only
 | Option | Default | Description |
 |---|---|---|
 | `--language`, `-l` | `czech` | Target language (any language name) |
-| `--provider` | `openai` or `TRANSLATOR_PROVIDER` | `anthropic` or `openai` |
+| `--provider` | `openai` or `TRANSLATOR_PROVIDER` | `anthropic`, `openai` or `compatible` |
+| `--base-url` | Required for `compatible` | Chat Completions API root |
 | `--api-key` | `.env` or keychain | Overrides `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` |
 | `--model` | `claude-sonnet-5-5` / `gpt-5.6-sol` | Translation, repair and editorial read |
 | `--analysis-model` | translation model / `gpt-5.6-terra` | Bible analysis and glossary updates |
