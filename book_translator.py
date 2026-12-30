@@ -153,7 +153,7 @@ USAGE_KEYS=('input','output','cached_input','cache_read','cache_write')
 
 
 class API:
-    def __init__(self, provider, model, key, models=None, max_attempts=7):
+    def __init__(self, provider, model, key, models=None, max_attempts=7, base_url=None):
         self.provider,self.model,self.max_attempts = provider,model,max_attempts
         self.models=models or {'default':model}
         self.phase='default'
@@ -161,7 +161,13 @@ class API:
         self.usage_by_phase=collections.defaultdict(collections.Counter)
         self.phase_models={}
         self._lock=threading.Lock()  # guards the counters above when called from worker threads
-        if provider=='openai':
+        if provider=='compatible':
+            from openai import OpenAI
+            if not base_url or not model:
+                raise ValueError('A compatible endpoint and model are required')
+            # The SDK would otherwise pick up an unrelated OPENAI_API_KEY.
+            self.client=OpenAI(base_url=base_url,api_key=key or 'local',timeout=600,max_retries=0)
+        elif provider=='openai':
             from openai import OpenAI
             self.client=OpenAI(api_key=key,timeout=600,max_retries=0)
         else:
@@ -179,23 +185,35 @@ class API:
         incomplete_retries=0
         for attempt in range(self.max_attempts):
             try:
-                if self.provider=='openai':
-                    # OpenAI caches identical prompt prefixes automatically; the
-                    # cache key routes calls of one phase to the same cache.
-                    r=self.client.responses.create(model=model,instructions=system,input=user,
-                                                   max_output_tokens=output_limit,
-                                                   prompt_cache_key=f'book-translator-{phase}')
-                    usage=getattr(r,'usage',None)
-                    inp=getattr(usage,'input_tokens',0) or 0
-                    out_tokens=getattr(usage,'output_tokens',0) or 0
-                    cached=getattr(getattr(usage,'input_tokens_details',None),'cached_tokens',0) or 0
+                if self.provider in ('openai','compatible'):
+                    if self.provider=='compatible':
+                        r=self.client.chat.completions.create(
+                            model=model,max_tokens=output_limit,
+                            messages=[{'role':'system','content':system},{'role':'user','content':user}])
+                        choice=r.choices[0]
+                        out=choice.message.content or ''
+                        inp=getattr(r.usage,'prompt_tokens',0) or 0
+                        out_tokens=getattr(r.usage,'completion_tokens',0) or 0
+                        cached=getattr(getattr(r.usage,'prompt_tokens_details',None),'cached_tokens',0) or 0
+                    else:
+                        # OpenAI caches identical prompt prefixes automatically; the
+                        # cache key routes calls of one phase to the same cache.
+                        r=self.client.responses.create(model=model,instructions=system,input=user,
+                                                       max_output_tokens=output_limit,
+                                                       prompt_cache_key=f'book-translator-{phase}')
+                        usage=getattr(r,'usage',None)
+                        inp=getattr(usage,'input_tokens',0) or 0
+                        out_tokens=getattr(usage,'output_tokens',0) or 0
+                        cached=getattr(getattr(usage,'input_tokens_details',None),'cached_tokens',0) or 0
+                        out=r.output_text or ''
                     with self._lock:
                         self.usage['input']+=inp; self.usage['output']+=out_tokens
                         self.usage['cached_input']+=cached
                         self.usage_by_phase[phase]['input']+=inp; self.usage_by_phase[phase]['output']+=out_tokens
                         self.usage_by_phase[phase]['cached_input']+=cached
                         self.phase_models[phase]=model
-                    out=r.output_text or ''
+                    if self.provider=='compatible' and choice.finish_reason not in ('stop',None):
+                        raise OutputIncompleteError('Chat completion stopped: %s' % choice.finish_reason)
                     if getattr(r,'status',None)=='incomplete':
                         details=getattr(r,'incomplete_details',None)
                         reason=getattr(details,'reason',None)
@@ -243,7 +261,7 @@ class API:
                 if not out.strip(): raise ValueError('Empty response')
                 return out.strip()
             except Exception as exc:
-                if attempt==self.max_attempts-1: raise
+                if self.provider=='compatible' or attempt==self.max_attempts-1: raise
                 # A truncated structured result cannot become valid by retrying
                 # the same prompt. execute_items will split the exact batch.
                 if isinstance(exc,OutputIncompleteError): raise
@@ -261,7 +279,7 @@ class API:
         """Return cumulative token usage and estimated USD cost for a phase."""
         u=self.usage_by_phase.get(phase,{})
         mdl=self.phase_models.get(phase,self.model_for_phase(phase))
-        price=MODEL_PRICING_USD_PER_MILLION.get(mdl)
+        price=None if self.provider=='compatible' else MODEL_PRICING_USD_PER_MILLION.get(mdl)
         # OpenAI: input_tokens includes cached_input. Anthropic: input_tokens
         # excludes cache_read/cache_write, which are reported separately.
         cached=u.get('cached_input',0)
@@ -280,6 +298,7 @@ class API:
 
     def total_cost(self):
         """Estimated USD cost of all phases so far (phases with unknown prices count as 0)."""
+        if self.provider=='compatible': return None
         return round(sum(self.phase_cost(p)['cost_usd'] or 0.0 for p in COST_PHASES),4)
 
     def json(self, system, payload, max_output=4000, attempts=3, phase=None, effort=None):
@@ -1563,9 +1582,10 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__,formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('epub',type=Path)
     ap.add_argument('--language','-l',default='czech')
-    ap.add_argument('--provider',choices=('openai','anthropic'),
+    ap.add_argument('--provider',choices=('openai','anthropic','compatible'),
                     default=os.getenv('TRANSLATOR_PROVIDER','openai'),
                     help='LLM provider (default: openai; or set TRANSLATOR_PROVIDER in .env)')
+    ap.add_argument('--base-url',help='Trusted Chat Completions API root for --provider compatible')
     ap.add_argument('--api-key',
                     help='API key for the selected provider; overrides OPENAI_API_KEY or ANTHROPIC_API_KEY')
     ap.add_argument('--model',help='Exact model ID; overrides OPENAI_MODEL or ANTHROPIC_MODEL from .env')
@@ -1597,20 +1617,35 @@ def main():
         # One line per API request from the HTTP client drowns the useful log lines.
         logging.getLogger('httpx').setLevel(logging.WARNING)
     if not args.epub.is_file():ap.error('Input EPUB not found')
-    key_name='OPENAI_API_KEY' if args.provider=='openai' else 'ANTHROPIC_API_KEY'
-    model_name='OPENAI_MODEL' if args.provider=='openai' else 'ANTHROPIC_MODEL'
-    # Explicit command-line values win; otherwise use .env / the environment.
-    key=args.api_key or os.environ.get(key_name) or keyring_get(key_name)
-    if not key and not args.export_only:
-        ap.error('Provide --api-key, set %s in .env or the environment, or add the key in the web interface' % key_name)
-    default_model='gpt-5.6-sol' if args.provider=='openai' else 'claude-sonnet-5-5'
-    model=args.model or os.environ.get(model_name) or default_model
-    if args.provider=='openai':
-        analysis_model=args.analysis_model or os.environ.get('OPENAI_ANALYSIS_MODEL') or 'gpt-5.6-terra'
-        qa_model=args.qa_model or os.environ.get('OPENAI_QA_MODEL') or 'gpt-5.6-luna'
+    if args.provider=='compatible':
+        if not (args.base_url and args.model):
+            ap.error('--provider compatible requires --base-url and --model')
+        from urllib.parse import urlsplit
+        url=urlsplit(args.base_url)
+        if (url.scheme not in ('http','https') or not url.hostname or url.username is not None
+                or url.query or url.fragment):
+            ap.error('Use a plain HTTP(S) API root without credentials, query or fragment')
+        key=args.api_key or os.environ.get('COMPATIBLE_API_KEY')
+        model=args.model
+        analysis_model=args.analysis_model or model
+        qa_model=args.qa_model or model
     else:
-        analysis_model=args.analysis_model or os.environ.get('ANTHROPIC_ANALYSIS_MODEL') or model
-        qa_model=args.qa_model or os.environ.get('ANTHROPIC_QA_MODEL') or 'claude-haiku-5-5'
+        if args.base_url:
+            ap.error('--base-url requires --provider compatible')
+        key_name='OPENAI_API_KEY' if args.provider=='openai' else 'ANTHROPIC_API_KEY'
+        model_name='OPENAI_MODEL' if args.provider=='openai' else 'ANTHROPIC_MODEL'
+        # Explicit command-line values win; otherwise use .env / the environment.
+        key=args.api_key or os.environ.get(key_name) or keyring_get(key_name)
+        if not key and not args.export_only:
+            ap.error('Provide --api-key, set %s in .env or the environment, or add the key in the web interface' % key_name)
+        default_model='gpt-5.6-sol' if args.provider=='openai' else 'claude-sonnet-5-5'
+        model=args.model or os.environ.get(model_name) or default_model
+        if args.provider=='openai':
+            analysis_model=args.analysis_model or os.environ.get('OPENAI_ANALYSIS_MODEL') or 'gpt-5.6-terra'
+            qa_model=args.qa_model or os.environ.get('OPENAI_QA_MODEL') or 'gpt-5.6-luna'
+        else:
+            analysis_model=args.analysis_model or os.environ.get('ANTHROPIC_ANALYSIS_MODEL') or model
+            qa_model=args.qa_model or os.environ.get('ANTHROPIC_QA_MODEL') or 'claude-haiku-5-5'
     output=args.output or args.epub.with_name(args.epub.stem+'_'+args.language+'.epub')
     workdir=args.workdir or args.epub.with_name(args.epub.stem+'_'+args.language+'_work')
     workdir.mkdir(parents=True,exist_ok=True)
@@ -1625,13 +1660,17 @@ def main():
     # and migrate it so switching to the cost-efficient v6 workflow does not force
     # already translated paragraphs to be reprocessed.
     legacy_fingerprint=hashlib.sha256(args.epub.read_bytes()+args.language.encode()+model.encode()+analysis_model.encode()+qa_model.encode()+args.quality.encode()).hexdigest()
+    if args.provider=='compatible':
+        # Do not silently resume a book on a different host with the same model ID.
+        fingerprint=hashlib.sha256((fingerprint+'\0'+args.base_url.rstrip('/')).encode()).hexdigest()
+        legacy_fingerprint=fingerprint  # No legacy checkpoints exist for this provider.
     state=read_json(checkpoint,{})
     # A missing checkpoint is normal for a new book; only --export-only needs one.
     if not state and args.export_only:
         ap.error('Checkpoint not found or empty: %s' % checkpoint)
     if state and not args.export_only and state.get('fingerprint') not in (fingerprint,legacy_fingerprint):
-        ap.error('Existing checkpoint belongs to different EPUB/language/model; use another --workdir')
-    if state.get('fingerprint')==legacy_fingerprint:
+        ap.error('Existing checkpoint belongs to different EPUB/language/model or endpoint; use another --workdir')
+    if legacy_fingerprint!=fingerprint and state.get('fingerprint')==legacy_fingerprint:
         state['fingerprint']=fingerprint
         write_json(checkpoint,state)
     else:
@@ -1653,7 +1692,7 @@ def main():
         LOG.info('EXPORT DONE: %s | report: %s | unresolved: %d',output,report_path,len(report['unresolved']))
         if report['unresolved']:LOG.warning('Review unresolved items in %s',report_path)
         return
-    api=API(args.provider,model,key,models={'default':model,'analysis':analysis_model,'summary':qa_model,'translation':model,'repair':model,'editorial':model,'qa':qa_model,'consistency':qa_model})
+    api=API(args.provider,model,key,base_url=args.base_url,models={'default':model,'analysis':analysis_model,'summary':qa_model,'translation':model,'repair':model,'editorial':model,'qa':qa_model,'consistency':qa_model})
     LOG.info('Book: %s by %s | %d paragraphs | translation=%s analysis=%s qa=%s',meta['title'],meta['author'],len(paras),model,analysis_model,qa_model)
     prior_usage=state.get('api_usage',{})
     if isinstance(prior_usage,dict):
